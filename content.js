@@ -2,6 +2,7 @@ const PR_CHANGES = /^\/[^/]+\/[^/]+\/pull\/\d+\/(files|changes)/;
 const VIEWED_LABEL = /^([\d,]+) of [\d,]+ files? viewed$/;
 const MAX_ATTEMPTS = 6;
 const PARALLEL_SAVES = 5;
+const PARALLEL_LOOKUPS = 10;
 const TEST_FILE = new RegExp(
   [
     "(^|/)(tests?|__tests__|__snapshots__|specs?|e2e|androidTest)/",
@@ -40,12 +41,17 @@ function findCounter() {
   return { element: label.parentElement, viewedFiles };
 }
 
-async function fetchFiles(path) {
+async function fetchPayload(path) {
   const response = await fetch(path, { headers: { accept: "application/json" } });
   if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
-  const { payload } = await response.json();
-  return Object.values(payload).find((route) => route?.diffSummaries).diffSummaries;
+  return (await response.json()).payload;
 }
+
+async function fetchChanges(path) {
+  return Object.values(await fetchPayload(path)).find((route) => route?.diffSummaries);
+}
+
+const fetchFiles = async (path) => (await fetchChanges(path)).diffSummaries;
 
 async function saveViewed(file, viewed) {
   const pullRequest = location.pathname.match(/^\/[^/]+\/[^/]+\/pull\/\d+/)[0];
@@ -71,7 +77,204 @@ async function saveAll(files, viewed) {
   return failed;
 }
 
+function wordAt(text, offset) {
+  for (const match of text.matchAll(/[\p{L}_$][\p{L}\p{N}_$]*/gu)) {
+    if (offset >= match.index && offset <= match.index + match[0].length) return match[0];
+  }
+  return null;
+}
+
+const FUNCTION_HEADER = /^\s*(?:[\w@]+\s+)*(?:def|function|fun|func|fn|class)\b/;
+
+function bindingPatterns(name) {
+  const n = `(?<![\\w$.])${name.replaceAll("$", "\\$")}(?![\\w$])`;
+  return [
+    `^\\s*(?:[\\w$<>\\[\\]?]+\\s+)*${n}\\s*(?::[^=]+)?\\s:?=(?:\\s|$)`,
+    `^\\s*(?:(?:const|let|var|val)\\s*)?[\\[({]?[\\w$\\s,:*]*${n}[\\w$\\s,:*]*[\\])}]?\\s:?=\\s`,
+    `\\(${n}\\s*:=`,
+    `\\bfor\\b.*${n}.*\\b(?:in|of)\\b`,
+    `\\bas\\s+${n}`,
+    `\\b(?:def|function|fun|func|fn)\\b.*[(,]\\s*\\*{0,2}${n}`,
+    `(?:[(,]\\s*${n}[^()]*\\)[^=]*|${n}\\s*)=>`,
+    `\\blambda\\b[^:]*${n}`,
+  ].map((source) => new RegExp(source));
+}
+
+function findLocal(lines, clicked, name, isPython) {
+  const patterns = bindingPatterns(name);
+  if (isPython) patterns.push(new RegExp(`^\\s*\\*{0,2}${name}\\s*:\\s*\\S`));
+  const binds = (line) => patterns.some((pattern) => pattern.test(line));
+  const indent = (line) => line.search(/\S/);
+  let functionIndent = indent(lines[clicked]);
+  let scope = Infinity;
+  for (let i = clicked - 1; i >= 0; i--) {
+    if (indent(lines[i]) < 0) continue;
+    const isHeader = FUNCTION_HEADER.test(lines[i]);
+    const encloses = isHeader && indent(lines[i]) < functionIndent;
+    if (isHeader && !encloses) continue;
+    if (indent(lines[i]) <= scope && binds(lines[i])) return i;
+    if (encloses) functionIndent = scope = indent(lines[i]);
+  }
+  return binds(lines[clicked]) ? clicked : -1;
+}
+
+function definitionSearchUrl(path, name) {
+  const [, owner, repo] = path.split("/");
+  const query = `repo:${owner}/${repo} symbol:/^${name.replaceAll("$", "\\$")}$/`;
+  return `https://github.com/search?${new URLSearchParams({ type: "code", q: query })}`;
+}
+
+const language = (path) => {
+  const extension = path.split(".").pop();
+  return /^[cm]?[jt]sx?$/.test(extension) ? "js" : extension;
+};
+
+function filesToSearch(files, clicked) {
+  const rank = (file) => (file === clicked ? 0 : isTestFile(file.path) ? 2 : 1);
+  return files
+    .filter((file) => !clicked || language(file.path) === language(clicked.path))
+    .sort((a, b) => rank(a) - rank(b));
+}
+
+const symbolRequests = new Map();
+
+function fetchSymbols(fileUrl) {
+  if (!symbolRequests.has(fileUrl)) {
+    const request = fetchPayload(fileUrl).then(
+      (payload) => Object.values(payload).find((route) => route?.symbols)?.symbols.symbols ?? [],
+    );
+    request.catch(() => symbolRequests.delete(fileUrl));
+    symbolRequests.set(fileUrl, request);
+  }
+  return symbolRequests.get(fileUrl);
+}
+
+async function findInPullRequest(path, name, diffAnchor) {
+  const { diffSummaries, diffContents, pullRequest } = await fetchChanges(path);
+  const [, owner, repo] = path.split("/");
+  const clicked = diffSummaries.find((file) => `diff-${file.pathDigest}` === diffAnchor);
+  const files = filesToSearch(diffSummaries, clicked);
+  for (let i = 0; i < files.length; i += PARALLEL_LOOKUPS) {
+    const matches = await Promise.all(
+      files.slice(i, i + PARALLEL_LOOKUPS).map(async (file) => {
+        const filePath = file.path.split("/").map(encodeURIComponent).join("/");
+        const url = `/${owner}/${repo}/blob/${pullRequest.comparison.headOid}/${filePath}`;
+        const symbols = await fetchSymbols(url).catch(() => []);
+        const symbol = symbols.find((s) => s.name === name);
+        if (!symbol) return null;
+        const line = symbol.ident_utf16.start.line_number + 1;
+        const lines = diffContents.find((diff) => diff.pathDigest === file.pathDigest)?.diffLines;
+        return {
+          url: `https://github.com${url}#L${line}`,
+          diffId: `diff-${file.pathDigest}`,
+          line,
+          mayBeInDiff: !lines || lines.some((l) => l.right === line),
+        };
+      }),
+    );
+    const match = matches.find(Boolean);
+    if (match) return match;
+  }
+  return null;
+}
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function expandFile(file) {
+  const label = (button) =>
+    button.ariaLabel ?? document.getElementById(button.getAttribute("aria-labelledby"))?.textContent;
+  [...file.querySelectorAll("button")].find((button) => label(button) === "Expand file")?.click();
+}
+
+function highlight(row) {
+  row.scrollIntoView({ block: "center" });
+  row.animate([{ backgroundColor: "rgba(210, 153, 34, 0.6)" }, {}], 2500);
+}
+
+function showLocal(cell, caret, name, isPython) {
+  const before = document.createRange();
+  before.setStart(cell.querySelector("[data-diff-text-inner]"), 0);
+  before.setEnd(caret.offsetNode, caret.offset);
+  if (/\.\s*[\p{L}\p{N}_$]*$/u.test(before.toString())) return false;
+  const side = cell.dataset.lineAnchor.replace(/\d+$/, "");
+  const cells = [...document.querySelectorAll(`[data-line-anchor^="${side}"]`)].filter((c) =>
+    c.querySelector("[data-diff-text-inner]"),
+  );
+  const lines = cells.map((c) => c.querySelector("[data-diff-text-inner]").textContent);
+  const found = findLocal(lines, cells.indexOf(cell), name, isPython);
+  if (found < 0) return false;
+  highlight(cells[found]);
+  return true;
+}
+
+async function showInDiff({ diffId, line, mayBeInDiff }) {
+  const findRow = () => document.querySelector(`[data-line-anchor="${diffId}R${line}"]`);
+  let row = findRow();
+  const file = document.getElementById(diffId);
+  if (!row && file && mayBeInDiff) {
+    const { scrollY } = window;
+    expandFile(file);
+    file.scrollIntoView();
+    for (let i = 0; i < 20 && !row; i++) {
+      await wait(100);
+      row = findRow();
+    }
+    if (!row) window.scrollTo(0, scrollY);
+  }
+  if (!row) return false;
+  highlight(row);
+  return true;
+}
+
+async function hasNoResults(searchUrl) {
+  const payload = await fetchPayload(searchUrl);
+  const search = Object.values(payload).find((route) => route?.result_count !== undefined);
+  return search?.result_count === 0 && !search.errors?.length;
+}
+
+function showMessage(text, x, y) {
+  document.getElementById("pr-lines-viewed-message")?.remove();
+  const message = document.createElement("div");
+  message.id = "pr-lines-viewed-message";
+  message.setAttribute("role", "status");
+  message.textContent = text;
+  message.style.left = `${Math.min(x, innerWidth - 340)}px`;
+  message.style.top = `${Math.min(y + 14, innerHeight - 50)}px`;
+  document.body.append(message);
+  setTimeout(() => message.remove(), 2500);
+}
+
+async function openDefinition(event) {
+  const path = location.pathname;
+  if (!(event.metaKey || event.ctrlKey) || !PR_CHANGES.test(path)) return;
+  if (!event.target.closest("[data-diff-text-inner]")) return;
+  const caret = document.caretPositionFromPoint(event.clientX, event.clientY);
+  if (caret?.offsetNode.nodeType !== Node.TEXT_NODE) return;
+  const name = wordAt(caret.offsetNode.data, caret.offset);
+  if (!name) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const cell = event.target.closest("[data-line-anchor]");
+  const table = event.target.closest("[data-diff-anchor]");
+  const isPython = table?.ariaLabel?.trim().endsWith(".py") ?? false;
+  if (cell && showLocal(cell, caret, name, isPython)) return;
+  const diffAnchor = table?.dataset.diffAnchor;
+  // Chrome blocks new tabs about 5 seconds after a click, so slow lookups reserve one early.
+  let tab = null;
+  const reserveTab = setTimeout(() => (tab = window.open("about:blank", "_blank")), 3000);
+  const definition = await findInPullRequest(path, name, diffAnchor).catch(() => undefined);
+  const shown = definition && (await showInDiff(definition));
+  const url = definition?.url ?? definitionSearchUrl(path, name);
+  const missing = definition === null && (await hasNoResults(url).catch(() => false));
+  clearTimeout(reserveTab);
+  if (missing) showMessage(`${name}: Not defined in this repo`, event.clientX, event.clientY);
+  if (shown || missing) return tab?.close();
+  if (tab) tab.location.href = url;
+  else window.open(url, "_blank");
+}
+
 function start() {
+  document.addEventListener("click", openDefinition, true);
   const badge = document.createElement("span");
   badge.id = "pr-lines-viewed-count";
   let current = null;
@@ -141,4 +344,4 @@ function start() {
 }
 
 if (typeof document !== "undefined") start();
-else module.exports = { summarize, format, isTestFile };
+else module.exports = { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal };

@@ -22,3 +22,17 @@
 }
 #pr-lines-viewed-count button:hover:enabled { background: var(--bgColor-muted, #f6f8fa); }
 #pr-lines-viewed-count button:disabled { opacity: 0.5; cursor: default; }
+#pr-lines-viewed-message {
+  position: fixed;
+  z-index: 1000;
+  max-width: 320px;
+  padding: 8px 12px;
+  border: 1.5px solid #000;
+  border-radius: 10px;
+  background: #fff;
+  color: #000;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}

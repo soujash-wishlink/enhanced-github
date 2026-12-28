@@ -1,5 +1,5 @@
 const assert = require("node:assert");
-const { summarize, format, isTestFile } = require("./content.js");
+const { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal } = require("./content.js");
 
 const summary = summarize([
   { linesAdded: 1000, linesDeleted: 200, markedAsViewed: true },
@@ -19,4 +19,43 @@ for (const path of [
 ]) assert(isTestFile(path), path);
 for (const path of ["app/latest.py", "contest/views.py", "src/testimonials.tsx", "app/models.py"])
   assert(!isTestFile(path), path);
+assert.strictEqual(wordAt("await user.save_all(x)", 13), "save_all");
+assert.strictEqual(wordAt("a + 42", 5), null);
+assert.strictEqual(
+  new URL(definitionSearchUrl("/react/react/pull/1/changes", "$get")).searchParams.get("q"),
+  "repo:react/react symbol:/^\\$get$/",
+);
+const files = ["a.test.ts", "b.py", "c.js", "d.tsx"].map((path) => ({ path }));
+assert.deepStrictEqual(filesToSearch(files, files[3]).map((f) => f.path), ["d.tsx", "c.js", "a.test.ts"]);
+const python = `class Rpc:
+    def other(self, token):
+        access_token = 1
+    def _rpc(self, request: Request) -> Response:
+        access_token = request.accessToken
+
+        if not access_token:
+            raise ValueError("x")
+        phone_number = verify(token=access_token)
+        login(
+            phone_number=phone_number,
+        )
+        for item, count in rows:
+            use(phone_number, item, token)
+        def inner(
+            limit: int,
+        ):
+            return limit + phone_number`.split("\n");
+const local = (line, name) => findLocal(python, line, name, true);
+assert.strictEqual(local(6, "access_token"), 4);
+assert.strictEqual(local(4, "access_token"), 4);
+assert.strictEqual(local(4, "request"), 3);
+assert.strictEqual(local(13, "phone_number"), 8);
+assert.strictEqual(local(13, "item"), 12);
+assert.strictEqual(local(13, "token"), -1);
+assert.strictEqual(local(17, "limit"), 15);
+assert.strictEqual(local(17, "phone_number"), 8);
+assert.strictEqual(local(6, "ValueError"), -1);
+const js = ["const { a, b: c } = props;", "const [open, setOpen] = useState(0);", "items.map((row) => {", "  setOpen(c, row, a);"];
+for (const [name, line] of [["a", 0], ["c", 0], ["setOpen", 1], ["row", 2], ["props", -1]])
+  assert.strictEqual(findLocal(js, 3, name, false), line, name);
 console.log("ok");
