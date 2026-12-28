@@ -1,4 +1,4 @@
-# PR Lines Viewed
+# Enhanced GitHub
 
 Chrome extension that shows how many added and deleted lines you have reviewed on a GitHub pull request, based on files marked **Viewed**.
 
