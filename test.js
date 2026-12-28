@@ -1,5 +1,5 @@
 const assert = require("node:assert");
-const { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf } = require("./content.js");
+const { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport } = require("./content.js");
 
 const summary = summarize([
   { linesAdded: 1000, linesDeleted: 200, markedAsViewed: true },
@@ -123,4 +123,28 @@ const symbols = ["Other", "Other.read", "Port", "Port.read"].map((fully_qualifie
 assert.strictEqual(findSymbol(symbols, "read", "Port"), symbols[3]);
 assert.strictEqual(findSymbol(symbols, "missing", "Port"), symbols[2]);
 assert.strictEqual(findSymbol(symbols, "read", null), symbols[1]);
+const importLine = "import type { Port } from '@/feature/ports/storage-port';";
+assert.strictEqual(importAt(importLine, 45, false), "@/feature/ports/storage-port");
+assert.strictEqual(importAt(importLine, 15, false), null);
+assert.strictEqual(importAt("const a = 'hello';", 13, false), null);
+assert.strictEqual(importAt("jest.mock('./a');", 12, false), "./a");
+assert.strictEqual(importAt("from app.users import User", 12, true), "app.users");
+assert.strictEqual(importAt("from app.users import User", 24, true), null);
+const tree = [
+  "src/feature/ports/storage-port.ts", "other/feature/ports/storage-port.ts", "src/feature/actions/index.ts",
+  "src/feature/actions/read.ts", "src/feature/actions/read.test.ts", "src/theme.web.tsx", "src/a.json", "src/lib/react.ts",
+  "app/users.py", "app/orders/__init__.py", "app/orders/models.py", "app/lib/json.py",
+];
+for (const [spec, file] of [
+  ["@/feature/ports/storage-port", tree[0]], ["../ports/storage-port", tree[0]], [".", tree[2]], ["./read", tree[3]],
+  ["./read.js", tree[3]], ["@/theme", tree[5]], ["../../a.json", tree[6]], ["react", null], ["./missing", null],
+])
+  assert.strictEqual(resolveImport(spec, "src/feature/actions/write.ts", tree, false), file, spec);
+for (const [spec, file] of [
+  ["app.users", tree[8]], ["app.orders", tree[9]], [".models", tree[10]], ["..users", tree[8]], [".", tree[9]], ["json", null],
+])
+  assert.strictEqual(resolveImport(spec, "app/orders/views.py", tree, true), file, spec);
+assert.strictEqual(submodule("from app.type import type as t"), "app.type.type");
+assert.strictEqual(submodule("from . import models, views", "views"), ".views");
+assert.strictEqual(submodule("import app.type"), null);
 console.log("ok");

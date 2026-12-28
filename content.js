@@ -209,8 +209,75 @@ async function findInRepo(path, changes, name, type) {
   return matches.length === 1 ? { url: matches[0].url } : null;
 }
 
+function importAt(line, offset, isPython) {
+  if (isPython) {
+    const [, start, module] = line.match(/^(\s*(?:from|import)\s+)([\w.]+)/) ?? [];
+    return module && offset >= start.length && offset <= start.length + module.length ? module : null;
+  }
+  for (const match of line.matchAll(/(["'`])([^"'`]+)\1/g)) {
+    if (offset < match.index || offset > match.index + match[0].length) continue;
+    const isImport = /\b(?:from|import|require)\s*\(?\s*$/.test(line.slice(0, match.index));
+    return isImport || /^(?:\.{1,2}|[@~#])\//.test(match[2]) ? match[2] : null;
+  }
+  return null;
+}
+
+function submodule(line, name) {
+  const [, module, first] = line.match(/^\s*from\s+([\w.]+)\s+import\s+\(?\s*(\w+)?/) ?? [];
+  const child = name ?? first;
+  return module && child ? `${module}${module.endsWith(".") ? "" : "."}${child}` : null;
+}
+
+function resolveImport(spec, from, paths, isPython) {
+  const folders = from.split("/").slice(0, -1);
+  let base = spec;
+  const isRelative = spec.startsWith(".");
+  if (isPython) {
+    const dots = spec.match(/^\.*/)[0].length;
+    const parents = isRelative ? folders.slice(0, folders.length - dots + 1) : [];
+    base = [...parents, ...spec.slice(dots).split(".").filter(Boolean)].join("/");
+  } else if (isRelative) {
+    base = decodeURI(new URL(spec, `https://x/${from}`).pathname).replace(/^\/|\/$/g, "");
+  }
+  const isAlias = /^[@~#]\//.test(base);
+  if (isAlias) base = base.slice(2);
+  const anywhere = isAlias || base.includes("/") ? "(?:.*/)?" : "(?:src/)?";
+  const suffix = isPython
+    ? "(?:/__init__)?\\.pyi?"
+    : "(?:(?:/index)?(?:\\.(?:web|native|ios|android|d))?\\.(?:[cm]?[jt]sx?|json|vue|svelte))?";
+  const stem = (isPython ? base : base.replace(/\.[cm]?jsx?$/, "")).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(`^${isRelative ? "" : anywhere}${stem}${suffix}$`);
+  const shared = (path) => path.split("/").findIndex((part, i) => part !== folders[i]);
+  const matches = paths.filter((path) => path === base || pattern.test(path));
+  return matches.sort((a, b) => shared(b) - shared(a) || a.length - b.length)[0] ?? null;
+}
+
+function locate(path, { diffSummaries, diffContents, pullRequest }, filePath, line) {
+  const url = `https://github.com${blobUrl(path, { pullRequest }, filePath)}#L${line}`;
+  const file = diffSummaries.find((f) => f.path === filePath);
+  if (!file) return { url };
+  const lines = diffContents.find((diff) => diff.pathDigest === file.pathDigest)?.diffLines;
+  const mayBeInDiff = !lines || lines.some((l) => l.right === line);
+  return { url, diffId: `diff-${file.pathDigest}`, line, mayBeInDiff };
+}
+
+async function findImport(path, changes, specs, diffAnchor, isPython) {
+  const [, owner, repo] = path.split("/");
+  const response = await fetch(`/${owner}/${repo}/tree-list/${changes.pullRequest.comparison.headOid}`, {
+    headers: { accept: "application/json", "x-requested-with": "XMLHttpRequest" },
+  });
+  if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
+  const { paths } = await response.json();
+  const from = changes.diffSummaries.find((file) => `diff-${file.pathDigest}` === diffAnchor).path;
+  for (const spec of specs.filter(Boolean)) {
+    const filePath = resolveImport(spec, from, paths, isPython);
+    if (filePath) return locate(path, changes, filePath, 1);
+  }
+  return null;
+}
+
 async function findInPullRequest(path, changes, name, type, diffAnchor) {
-  const { diffSummaries, diffContents } = changes;
+  const { diffSummaries } = changes;
   const clicked = diffSummaries.find((file) => `diff-${file.pathDigest}` === diffAnchor);
   const files = filesToSearch(diffSummaries, clicked);
   for (let i = 0; i < files.length; i += PARALLEL_LOOKUPS) {
@@ -220,14 +287,7 @@ async function findInPullRequest(path, changes, name, type, diffAnchor) {
         const symbols = await fetchSymbols(url).catch(() => []);
         const symbol = findSymbol(symbols, name, type);
         if (!symbol) return null;
-        const line = symbol.ident_utf16.start.line_number + 1;
-        const lines = diffContents.find((diff) => diff.pathDigest === file.pathDigest)?.diffLines;
-        return {
-          url: `https://github.com${url}#L${line}`,
-          diffId: `diff-${file.pathDigest}`,
-          line,
-          mayBeInDiff: !lines || lines.some((l) => l.right === line),
-        };
+        return locate(path, changes, file.path, symbol.ident_utf16.start.line_number + 1);
       }),
     );
     const match = matches.find(Boolean);
@@ -381,11 +441,15 @@ function jumpTo(row, origin) {
   renderBackButton();
 }
 
-function ownerOf(cell, caret) {
+function textBefore(cell, caret) {
   const before = document.createRange();
   before.setStart(cell.querySelector("[data-diff-text-inner]"), 0);
   before.setEnd(caret.offsetNode, caret.offset);
-  const match = before.toString().match(/([\p{L}\p{N}_$.]*)[?!]?\.\s*[\p{L}\p{N}_$]*$/u);
+  return before.toString();
+}
+
+function ownerOf(text) {
+  const match = text.match(/([\p{L}\p{N}_$.]*)[?!]?\.\s*[\p{L}\p{N}_$]*$/u);
   return match && match[1];
 }
 
@@ -453,16 +517,19 @@ async function openDefinition(event) {
   if (!cell || !event.target.closest("[data-diff-text-inner]")) return;
   const caret = document.caretPositionFromPoint(event.clientX, event.clientY);
   if (caret?.offsetNode.nodeType !== Node.TEXT_NODE) return;
+  const table = event.target.closest("[data-diff-anchor]");
+  const isPython = table?.ariaLabel?.trim().endsWith(".py") ?? false;
+  const before = textBefore(cell, caret);
+  const line = cell.querySelector("[data-diff-text-inner]").textContent;
+  const spec = importAt(line, before.length, isPython);
   const name = wordAt(caret.offsetNode.data, caret.offset);
-  if (!name) return;
+  if (!spec && !name) return;
   event.preventDefault();
   event.stopPropagation();
   const origin = position(cell);
-  const table = event.target.closest("[data-diff-anchor]");
-  const isPython = table?.ariaLabel?.trim().endsWith(".py") ?? false;
-  const owner = ownerOf(cell, caret);
+  const owner = ownerOf(before);
   const visible = visibleLines(cell);
-  if (showLocal(visible, owner, name, isPython, origin)) return;
+  if (!spec && showLocal(visible, owner, name, isPython, origin)) return;
   const type = owner && typeOf(visible.lines, visible.clicked, owner, isPython);
   const diffAnchor = table?.dataset.diffAnchor;
   // Chrome blocks new tabs about 5 seconds after a click, so slow lookups reserve one early.
@@ -470,16 +537,20 @@ async function openDefinition(event) {
   const reserveTab = setTimeout(() => (tab = window.open("about:blank", "_blank")), 3000);
   const definition = await fetchChanges(path)
     .then(async (changes) => {
+      const child = isPython ? submodule(line, spec ? null : name) : null;
+      const file = spec || child ? await findImport(path, changes, [spec, child], diffAnchor, isPython) : null;
+      if (spec || file) return file;
       const found = await findInPullRequest(path, changes, name, type, diffAnchor);
       return found ?? (type ? findInRepo(path, changes, name, type) : null);
     })
     .catch(() => undefined);
   const shown = definition && (await showInDiff(definition, origin));
-  const url = definition?.url ?? definitionSearchUrl(path, type || name);
-  const missing = definition === null && (await hasNoResults(url).catch(() => false));
+  const url = definition?.url ?? definitionSearchUrl(path, type || name || spec);
+  const missing = spec ? !definition : definition === null && (await hasNoResults(url).catch(() => false));
   clearTimeout(reserveTab);
-  const reason = owner === null ? "Not defined in this repo" : "Definition not found";
-  if (missing) showMessage(`${name}: ${reason}`, event.clientX, event.clientY);
+  let reason = owner === null ? "Not defined in this repo" : "Definition not found";
+  if (spec) reason = definition === null ? "Not a file in this repo" : "Could not load, try again";
+  if (missing) showMessage(`${spec ?? name}: ${reason}`, event.clientX, event.clientY);
   if (shown || missing) return tab?.close();
   if (tab) tab.location.href = url;
   else window.open(url, "_blank");
@@ -560,4 +631,4 @@ function start() {
 }
 
 if (typeof document !== "undefined") start();
-else module.exports = { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf };
+else module.exports = { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport };
