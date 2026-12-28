@@ -25,10 +25,36 @@ function summarize(files) {
 }
 
 function format({ added, deleted }) {
+  const fraction = ({ viewed, total }) => (total ? viewed / total : 1);
   const ratio = ({ viewed, total }) => `${viewed.toLocaleString()} / ${total.toLocaleString()}`;
-  const total = added.total + deleted.total;
-  const percent = total ? Math.floor(((added.viewed + deleted.viewed) / total) * 100) : 100;
-  return { added: `+${ratio(added)}`, deleted: `−${ratio(deleted)}`, percent: `${percent}%` };
+  const overall = fraction({
+    viewed: added.viewed + deleted.viewed,
+    total: added.total + deleted.total,
+  });
+  return {
+    added: { text: `+${ratio(added)}`, fraction: fraction(added) },
+    deleted: { text: `−${ratio(deleted)}`, fraction: fraction(deleted) },
+    overall: { text: `${Math.floor(overall * 100)}%`, fraction: overall },
+  };
+}
+
+function createRing(fraction) {
+  const ring = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  ring.setAttribute("width", 16);
+  ring.setAttribute("height", 16);
+  ring.setAttribute("aria-hidden", "true");
+  for (const [name, filled] of [["track", 1], ["progress", fraction]]) {
+    if (!filled) continue;
+    const circle = document.createElementNS(ring.namespaceURI, "circle");
+    circle.setAttribute("class", name);
+    circle.setAttribute("cx", 8);
+    circle.setAttribute("cy", 8);
+    circle.setAttribute("r", 6);
+    circle.setAttribute("pathLength", 100);
+    circle.setAttribute("stroke-dasharray", `${filled * 100} 100`);
+    ring.append(circle);
+  }
+  return ring;
 }
 
 function findCounter() {
@@ -281,10 +307,11 @@ function start() {
 
   const show = (parts) =>
     badge.replaceChildren(
-      ...Object.entries(parts).map(([name, text]) => {
+      ...Object.entries(parts).map(([name, { text, fraction }]) => {
         const part = document.createElement("span");
         part.className = name;
-        part.textContent = text;
+        if (fraction !== undefined) part.append(createRing(fraction));
+        part.append(text);
         return part;
       }),
     );
@@ -302,7 +329,7 @@ function start() {
       if (failed) alert(`${failed} of ${files.length} files could not be saved.`);
       location.reload();
     });
-    badge.append(button);
+    badge.insertBefore(button, badge.querySelector(".added"));
   }
 
   function render(files, summary) {
@@ -323,7 +350,7 @@ function start() {
       await new Promise((resolve) => setTimeout(resolve, 500 * attempt));
       if (key !== current) return;
     }
-    show({ error: "Line count unavailable, reload page" });
+    show({ error: { text: "Line count unavailable, reload page" } });
   }
 
   setInterval(() => {
@@ -335,7 +362,7 @@ function start() {
       badge.replaceChildren();
       return;
     }
-    if (counter.element.nextElementSibling !== badge) counter.element.after(badge);
+    if (counter.element.previousElementSibling !== badge) counter.element.before(badge);
     const key = `${path}#${counter.viewedFiles}`;
     if (key === current) return;
     current = key;

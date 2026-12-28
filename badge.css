@@ -1,14 +1,24 @@
 #pr-lines-viewed-count {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  margin: 0 8px;
+  gap: 16px;
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--fgColor-muted, #59636e);
 }
+#pr-lines-viewed-count span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+#pr-lines-viewed-count svg { transform: rotate(-90deg); }
+#pr-lines-viewed-count circle { fill: none; stroke-width: 2; }
+#pr-lines-viewed-count .track { stroke: var(--borderColor-default, #d1d9e0); }
+#pr-lines-viewed-count .progress { stroke: currentColor; stroke-linecap: round; }
+#pr-lines-viewed-count .overall .progress { stroke: var(--fgColor-done, #8250df); }
+#pr-lines-viewed-count button + button { margin-left: -8px; }
 #pr-lines-viewed-count .added { color: var(--fgColor-success, #1a7f37); }
 #pr-lines-viewed-count .deleted { color: var(--fgColor-danger, #d1242f); }
 #pr-lines-viewed-count button {

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PR Lines Viewed",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Shows how many changed lines you have reviewed on a GitHub pull request, based on files marked Viewed.",
   "content_scripts": [{ "matches": ["https://github.com/*"], "js": ["content.js"], "css": ["badge.css"] }]
 }
