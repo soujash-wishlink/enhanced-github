@@ -1,5 +1,5 @@
 const assert = require("node:assert");
-const { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember } = require("./content.js");
+const { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf } = require("./content.js");
 
 const summary = summarize([
   { linesAdded: 1000, linesDeleted: 200, markedAsViewed: true },
@@ -88,4 +88,39 @@ const py = `class A(
             self.run()`.split("\n");
 for (const [name, line] of [["_users", 6], ["limit", 3], ["run", 8], ["users", -1]])
   assert.strictEqual(findMember(py, 9, name), line, name);
+const typed = `export class A {
+  constructor(private readonly storage: StoragePort, private readonly log?: Readonly<Logger>) {}
+
+  run(user: User | null, size: number) {
+    const cart = new Cart<Item>(user);
+    const total = cart.sum();
+    done();
+  }
+}`.split("\n");
+const methods = ["class A {", "  first(a: A) {", "    go(a);", "  }", "  async second(b?: B, c = 1): Promise<void> {",
+  "    if (d) {", "      go(a, b, c, d);", "    } catch (e) {", "      log(e, b);"];
+for (const [clicked, name, line] of [[6, "a", -1], [6, "b", 4], [6, "c", 4], [6, "d", -1], [8, "e", 7], [8, "b", 4], [2, "a", 1]])
+  assert.strictEqual(findLocal(methods, clicked, name, false), line, name);
+for (const [owner, type] of [
+  ["this.storage", "StoragePort"], ["this.log", "Logger"], ["user", "User"], ["cart", "Cart"],
+  ["size", null], ["total", null], ["Money", "Money"], ["this.a.b", null], [".b", null], ["", null], ["other.b", null],
+])
+  assert.strictEqual(typeOf(typed, 6, owner, false), type, owner);
+const injected = `class A:
+    def __init__(self, users: UsersPort, repo: Optional[ports.Repo] = None):
+        self._users = users
+        self._repo = repo
+        self._clock: Clock = clock
+
+    def run(self):
+        done()`.split("\n");
+for (const [owner, type] of [["self._users", "UsersPort"], ["self._repo", "Repo"], ["self._clock", "Clock"]])
+  assert.strictEqual(typeOf(injected, 7, owner, true), type, owner);
+const symbols = ["Other", "Other.read", "Port", "Port.read"].map((fully_qualified_name) => ({
+  name: fully_qualified_name.split(".").pop(),
+  fully_qualified_name,
+}));
+assert.strictEqual(findSymbol(symbols, "read", "Port"), symbols[3]);
+assert.strictEqual(findSymbol(symbols, "missing", "Port"), symbols[2]);
+assert.strictEqual(findSymbol(symbols, "read", null), symbols[1]);
 console.log("ok");

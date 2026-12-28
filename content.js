@@ -112,6 +112,9 @@ function wordAt(text, offset) {
 
 const FUNCTION_HEADER = /^\s*(?:[\w@]+\s+)*(?:def|function|fun|func|fn|class)\b/;
 
+const METHOD_HEADER =
+  /^\s*(?:\}\s*)?(?!.*(?:=>|\b(?:if|for|while|switch|with)\s*\())(?:[\w$]+\s+)*[\w$]+\s*(?:<[^(]*>)?\(.*\).*\{\s*$/;
+
 function bindingPatterns(name) {
   const n = `(?<![\\w$.])${name.replaceAll("$", "\\$")}(?![\\w$])`;
   return [
@@ -129,13 +132,15 @@ function bindingPatterns(name) {
 function findLocal(lines, clicked, name, isPython) {
   const patterns = bindingPatterns(name);
   if (isPython) patterns.push(new RegExp(`^\\s*\\*{0,2}${name}\\s*:\\s*\\S`));
-  const binds = (line) => patterns.some((pattern) => pattern.test(line));
+  const parameter = new RegExp(`[(,]\\s*(?:\\w+\\s+)*${name.replaceAll("$", "\\$")}\\s*[?,):=]`);
+  const binds = (line) =>
+    patterns.some((pattern) => pattern.test(line)) || (METHOD_HEADER.test(line) && parameter.test(line));
   const indent = (line) => line.search(/\S/);
   let functionIndent = indent(lines[clicked]);
   let scope = Infinity;
   for (let i = clicked - 1; i >= 0; i--) {
     if (indent(lines[i]) < 0) continue;
-    const isHeader = FUNCTION_HEADER.test(lines[i]);
+    const isHeader = FUNCTION_HEADER.test(lines[i]) || METHOD_HEADER.test(lines[i]);
     const encloses = isHeader && indent(lines[i]) < functionIndent;
     if (isHeader && !encloses) continue;
     if (indent(lines[i]) <= scope && binds(lines[i])) return i;
@@ -175,18 +180,45 @@ function fetchSymbols(fileUrl) {
   return symbolRequests.get(fileUrl);
 }
 
-async function findInPullRequest(path, name, diffAnchor) {
-  const { diffSummaries, diffContents, pullRequest } = await fetchChanges(path);
+function findSymbol(symbols, name, type) {
+  if (!type) return symbols.find((s) => s.name === name);
+  const isMember = (s) => s.fully_qualified_name?.split(/[^\w$]+/).slice(-2).join() === `${type},${name}`;
+  return symbols.find(isMember) ?? symbols.find((s) => s.name === type);
+}
+
+function blobUrl(path, { pullRequest }, filePath) {
   const [, owner, repo] = path.split("/");
+  const encoded = filePath.split("/").map(encodeURIComponent).join("/");
+  return `/${owner}/${repo}/blob/${pullRequest.comparison.headOid}/${encoded}`;
+}
+
+async function findInRepo(path, changes, name, type) {
+  const payload = await fetchPayload(definitionSearchUrl(path, type));
+  const results = Object.values(payload).find((route) => route?.results)?.results ?? [];
+  const paths = [...new Set(results.map((result) => result.path))].slice(0, PARALLEL_LOOKUPS);
+  const found = await Promise.all(
+    paths.map(async (filePath) => {
+      const url = blobUrl(path, changes, filePath);
+      const symbol = findSymbol(await fetchSymbols(url).catch(() => []), name, type);
+      return symbol && { symbol, url: `https://github.com${url}#L${symbol.ident_utf16.start.line_number + 1}` };
+    }),
+  );
+  const types = found.filter(Boolean);
+  const members = types.filter(({ symbol }) => symbol.name === name);
+  const matches = members.length ? members : types;
+  return matches.length === 1 ? { url: matches[0].url } : null;
+}
+
+async function findInPullRequest(path, changes, name, type, diffAnchor) {
+  const { diffSummaries, diffContents } = changes;
   const clicked = diffSummaries.find((file) => `diff-${file.pathDigest}` === diffAnchor);
   const files = filesToSearch(diffSummaries, clicked);
   for (let i = 0; i < files.length; i += PARALLEL_LOOKUPS) {
     const matches = await Promise.all(
       files.slice(i, i + PARALLEL_LOOKUPS).map(async (file) => {
-        const filePath = file.path.split("/").map(encodeURIComponent).join("/");
-        const url = `/${owner}/${repo}/blob/${pullRequest.comparison.headOid}/${filePath}`;
+        const url = blobUrl(path, changes, file.path);
         const symbols = await fetchSymbols(url).catch(() => []);
-        const symbol = symbols.find((s) => s.name === name);
+        const symbol = findSymbol(symbols, name, type);
         if (!symbol) return null;
         const line = symbol.ident_utf16.start.line_number + 1;
         const lines = diffContents.find((diff) => diff.pathDigest === file.pathDigest)?.diffLines;
@@ -212,6 +244,7 @@ function expandFile(file) {
   [...file.querySelectorAll("button")].find((button) => label(button) === "Expand file")?.click();
 }
 
+const OWN_INSTANCE = ["this", "self", "cls"];
 const CLASS_HEADER = /^\s*(?:[\w@]+\s+)*class\b/;
 
 function findMember(lines, clicked, name) {
@@ -242,6 +275,33 @@ function findMember(lines, clicked, name) {
     if (found >= 0) return start + found;
   }
   return -1;
+}
+
+const TYPE_WRAPPERS = /\b(?:Optional|Union|None|Annotated|Final|ClassVar|Readonly|Partial|Required)\b/g;
+
+function declaredType(line, name) {
+  const n = `(?<![\\w$])${name.replaceAll("$", "\\$")}`;
+  const annotation = line.match(new RegExp(`${n}\\s*[?!]?\\s*:\\s*([^,)=;{]*)`))?.[1];
+  const annotated = annotation?.replace(TYPE_WRAPPERS, "").match(/(?<![\w$])[A-Z][\w$]*/)?.[0];
+  return annotated ?? line.match(new RegExp(`${n}\\s*=\\s*(?:new\\s+)?(?:\\w+\\.)*([A-Z][\\w$]*)\\s*[(<]`))?.[1] ?? null;
+}
+
+function typeOf(lines, clicked, owner, isPython) {
+  const [first, second, ...rest] = owner.split(".");
+  if (!first || second === "" || rest.length) return null;
+  if (second === undefined) {
+    const line = findLocal(lines, clicked, first, isPython);
+    if (line >= 0) return declaredType(lines[line], first);
+    return /^[A-Z]/.test(first) ? first : null;
+  }
+  if (!OWN_INSTANCE.includes(first)) return null;
+  const line = findMember(lines, clicked, second);
+  if (line < 0) return null;
+  const type = declaredType(lines[line], second);
+  const source = lines[line].match(/=\s*([\w$]+)\s*;?\s*$/)?.[1];
+  if (type || !source) return type;
+  const sourceLine = findLocal(lines, line, source, isPython);
+  return sourceLine < 0 ? null : declaredType(lines[sourceLine], source);
 }
 
 const jumps = [];
@@ -329,15 +389,18 @@ function ownerOf(cell, caret) {
   return match && match[1];
 }
 
-function showLocal(cell, owner, name, isPython, origin) {
-  const isOwnMember = ["this", "self", "cls"].includes(owner);
-  if (owner !== null && !isOwnMember) return false;
+function visibleLines(cell) {
   const side = cell.dataset.lineAnchor.replace(/\d+$/, "");
   const cells = [...document.querySelectorAll(`[data-line-anchor^="${side}"]`)].filter((c) =>
     c.querySelector("[data-diff-text-inner]"),
   );
   const lines = cells.map((c) => c.querySelector("[data-diff-text-inner]").textContent);
-  const clicked = cells.indexOf(cell);
+  return { cells, lines, clicked: cells.indexOf(cell) };
+}
+
+function showLocal({ cells, lines, clicked }, owner, name, isPython, origin) {
+  const isOwnMember = OWN_INSTANCE.includes(owner);
+  if (owner !== null && !isOwnMember) return false;
   const found = isOwnMember
     ? findMember(lines, clicked, name)
     : findLocal(lines, clicked, name, isPython);
@@ -398,14 +461,21 @@ async function openDefinition(event) {
   const table = event.target.closest("[data-diff-anchor]");
   const isPython = table?.ariaLabel?.trim().endsWith(".py") ?? false;
   const owner = ownerOf(cell, caret);
-  if (showLocal(cell, owner, name, isPython, origin)) return;
+  const visible = visibleLines(cell);
+  if (showLocal(visible, owner, name, isPython, origin)) return;
+  const type = owner && typeOf(visible.lines, visible.clicked, owner, isPython);
   const diffAnchor = table?.dataset.diffAnchor;
   // Chrome blocks new tabs about 5 seconds after a click, so slow lookups reserve one early.
   let tab = null;
   const reserveTab = setTimeout(() => (tab = window.open("about:blank", "_blank")), 3000);
-  const definition = await findInPullRequest(path, name, diffAnchor).catch(() => undefined);
+  const definition = await fetchChanges(path)
+    .then(async (changes) => {
+      const found = await findInPullRequest(path, changes, name, type, diffAnchor);
+      return found ?? (type ? findInRepo(path, changes, name, type) : null);
+    })
+    .catch(() => undefined);
   const shown = definition && (await showInDiff(definition, origin));
-  const url = definition?.url ?? definitionSearchUrl(path, name);
+  const url = definition?.url ?? definitionSearchUrl(path, type || name);
   const missing = definition === null && (await hasNoResults(url).catch(() => false));
   clearTimeout(reserveTab);
   const reason = owner === null ? "Not defined in this repo" : "Definition not found";
@@ -490,4 +560,4 @@ function start() {
 }
 
 if (typeof document !== "undefined") start();
-else module.exports = { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember };
+else module.exports = { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf };
