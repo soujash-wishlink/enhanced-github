@@ -1,5 +1,5 @@
 const assert = require("node:assert");
-const { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal } = require("./content.js");
+const { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember } = require("./content.js");
 
 const summary = summarize([
   { linesAdded: 1000, linesDeleted: 200, markedAsViewed: true },
@@ -59,4 +59,33 @@ assert.strictEqual(local(6, "ValueError"), -1);
 const js = ["const { a, b: c } = props;", "const [open, setOpen] = useState(0);", "items.map((row) => {", "  setOpen(c, row, a);"];
 for (const [name, line] of [["a", 0], ["c", 0], ["setOpen", 1], ["row", 2], ["props", -1]])
   assert.strictEqual(findLocal(js, 3, name, false), line, name);
+const ts = `export class Other {
+  private storage: string;
+}
+export class ReadAll {
+  count = 0;
+  constructor(private readonly storage: Port, private readonly users: Users) {}
+
+  execute(): Record<string, string> {
+    this.late = this.count;
+    return this.storage.read(this.users);
+  }
+}
+this.storage;`.split("\n");
+for (const [name, line] of [["storage", 5], ["users", 5], ["count", 4], ["execute", 7], ["late", 8], ["Port", -1]])
+  assert.strictEqual(findMember(ts, 9, name), line, name);
+assert.strictEqual(findMember(ts, 12, "storage"), -1);
+const py = `class A(
+    Base,
+):
+    limit: int = 1
+
+    def __init__(self, users):
+        self._users = users
+
+    def run(self):
+        if self._users == self.limit:
+            self.run()`.split("\n");
+for (const [name, line] of [["_users", 6], ["limit", 3], ["run", 8], ["users", -1]])
+  assert.strictEqual(findMember(py, 9, name), line, name);
 console.log("ok");

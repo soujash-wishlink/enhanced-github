@@ -212,6 +212,38 @@ function expandFile(file) {
   [...file.querySelectorAll("button")].find((button) => label(button) === "Expand file")?.click();
 }
 
+const CLASS_HEADER = /^\s*(?:[\w@]+\s+)*class\b/;
+
+function findMember(lines, clicked, name) {
+  const indent = (line) => (/^\s*[){]/.test(line) ? -1 : line.search(/\S/));
+  let outer = indent(lines[clicked]);
+  let start = clicked;
+  while (start >= 0 && !(CLASS_HEADER.test(lines[start]) && indent(lines[start]) < outer)) {
+    if (indent(lines[start]) >= 0) outer = Math.min(outer, indent(lines[start]));
+    start--;
+  }
+  if (start < 0) return -1;
+  const classIndent = indent(lines[start]);
+  let end = start + 1;
+  while (end < lines.length && (indent(lines[end]) < 0 || indent(lines[end]) > classIndent)) end++;
+  const body = lines.slice(start, end);
+  const memberIndent = Math.min(...body.map(indent).filter((i) => i > classIndent));
+
+  const n = `${name.replaceAll("$", "\\$")}(?![\\w$])`;
+  const declared = new RegExp(`\\b(?:private|public|protected|readonly|val|var)\\s[^(=,:]*(?<![\\w$.])${n}\\s*[?!]?\\s*[:;=]`);
+  const member = new RegExp(`^\\s*(?:\\w+\\s+)*${n}\\s*[?!]?\\s*[:;=(<]`);
+  const assigned = new RegExp(`\\b(?:this|self|cls)\\.${n}\\s*(?::[^=]+)?=(?![=>])`);
+  for (const matches of [
+    (line) => declared.test(line),
+    (line) => indent(line) === memberIndent && member.test(line),
+    (line) => assigned.test(line),
+  ]) {
+    const found = body.findIndex(matches);
+    if (found >= 0) return start + found;
+  }
+  return -1;
+}
+
 const jumps = [];
 const undoneJumps = [];
 const IS_MAC = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
@@ -289,17 +321,26 @@ function jumpTo(row, origin) {
   renderBackButton();
 }
 
-function showLocal(cell, caret, name, isPython, origin) {
+function ownerOf(cell, caret) {
   const before = document.createRange();
   before.setStart(cell.querySelector("[data-diff-text-inner]"), 0);
   before.setEnd(caret.offsetNode, caret.offset);
-  if (/\.\s*[\p{L}\p{N}_$]*$/u.test(before.toString())) return false;
+  const match = before.toString().match(/([\p{L}\p{N}_$.]*)[?!]?\.\s*[\p{L}\p{N}_$]*$/u);
+  return match && match[1];
+}
+
+function showLocal(cell, owner, name, isPython, origin) {
+  const isOwnMember = ["this", "self", "cls"].includes(owner);
+  if (owner !== null && !isOwnMember) return false;
   const side = cell.dataset.lineAnchor.replace(/\d+$/, "");
   const cells = [...document.querySelectorAll(`[data-line-anchor^="${side}"]`)].filter((c) =>
     c.querySelector("[data-diff-text-inner]"),
   );
   const lines = cells.map((c) => c.querySelector("[data-diff-text-inner]").textContent);
-  const found = findLocal(lines, cells.indexOf(cell), name, isPython);
+  const clicked = cells.indexOf(cell);
+  const found = isOwnMember
+    ? findMember(lines, clicked, name)
+    : findLocal(lines, clicked, name, isPython);
   if (found < 0) return false;
   jumpTo(cells[found], origin);
   return true;
@@ -356,7 +397,8 @@ async function openDefinition(event) {
   const origin = position(cell);
   const table = event.target.closest("[data-diff-anchor]");
   const isPython = table?.ariaLabel?.trim().endsWith(".py") ?? false;
-  if (showLocal(cell, caret, name, isPython, origin)) return;
+  const owner = ownerOf(cell, caret);
+  if (showLocal(cell, owner, name, isPython, origin)) return;
   const diffAnchor = table?.dataset.diffAnchor;
   // Chrome blocks new tabs about 5 seconds after a click, so slow lookups reserve one early.
   let tab = null;
@@ -366,7 +408,8 @@ async function openDefinition(event) {
   const url = definition?.url ?? definitionSearchUrl(path, name);
   const missing = definition === null && (await hasNoResults(url).catch(() => false));
   clearTimeout(reserveTab);
-  if (missing) showMessage(`${name}: Not defined in this repo`, event.clientX, event.clientY);
+  const reason = owner === null ? "Not defined in this repo" : "Definition not found";
+  if (missing) showMessage(`${name}: ${reason}`, event.clientX, event.clientY);
   if (shown || missing) return tab?.close();
   if (tab) tab.location.href = url;
   else window.open(url, "_blank");
@@ -447,4 +490,4 @@ function start() {
 }
 
 if (typeof document !== "undefined") start();
-else module.exports = { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal };
+else module.exports = { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember };
