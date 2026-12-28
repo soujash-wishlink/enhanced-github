@@ -213,6 +213,7 @@ function expandFile(file) {
 }
 
 const jumps = [];
+const undoneJumps = [];
 const IS_MAC = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
 
 function renderBackButton() {
@@ -225,11 +226,15 @@ function renderBackButton() {
   button.textContent = IS_MAC ? "← Back  ⌃ −" : "← Back";
   button.title = "Return to where you clicked";
   button.addEventListener("click", goBack);
-  document.getElementById("pr-lines-viewed-count")?.before(button);
+  const badge = document.getElementById("pr-lines-viewed-count");
+  const toolbarLeft = badge?.closest("section")?.querySelector(":scope > h2 + div");
+  if (toolbarLeft) toolbarLeft.append(button);
+  else badge?.before(button);
 }
 
 function clearJumps() {
   jumps.length = 0;
+  undoneJumps.length = 0;
   renderBackButton();
 }
 
@@ -237,29 +242,51 @@ function flash(row) {
   row.animate([{ backgroundColor: "rgba(210, 153, 34, 0.6)" }, {}], 2500);
 }
 
-function goBack() {
-  const { anchor, top } = jumps.pop();
-  renderBackButton();
+function returnTo({ anchor, top }) {
   const row = document.querySelector(`[data-line-anchor="${anchor}"]`);
   if (!row) return document.getElementById(anchor.replace(/[LR]\d+$/, ""))?.scrollIntoView();
   window.scrollBy(0, row.getBoundingClientRect().top - top);
   flash(row);
 }
 
-function onBackShortcut(event) {
+function goBack() {
+  const jump = jumps.pop();
+  if (!jump) return;
+  undoneJumps.push(jump);
+  renderBackButton();
+  returnTo(jump.from);
+}
+
+function goForward() {
+  const jump = undoneJumps.pop();
+  if (!jump) return;
+  jumps.push(jump);
+  renderBackButton();
+  returnTo(jump.to);
+}
+
+function position(row) {
+  return { anchor: row.dataset.lineAnchor, top: row.getBoundingClientRect().top };
+}
+
+function onJumpShortcut(event) {
   // Mac only: Ctrl and minus zooms out on Windows and Linux.
-  if (!IS_MAC || !jumps.length || event.code !== "Minus") return;
-  if (!event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  if (!IS_MAC || event.code !== "Minus") return;
+  if (!event.ctrlKey || event.metaKey || event.altKey) return;
+  if (!(event.shiftKey ? undoneJumps : jumps).length) return;
   event.preventDefault();
   event.stopPropagation();
-  goBack();
+  if (event.shiftKey) goForward();
+  else goBack();
 }
 
 function jumpTo(row, origin) {
-  if (row.dataset.lineAnchor !== origin.anchor) jumps.push(origin);
-  renderBackButton();
   row.scrollIntoView({ block: "center" });
   flash(row);
+  if (row.dataset.lineAnchor === origin.anchor) return;
+  jumps.push({ from: origin, to: position(row) });
+  undoneJumps.length = 0;
+  renderBackButton();
 }
 
 function showLocal(cell, caret, name, isPython, origin) {
@@ -326,7 +353,7 @@ async function openDefinition(event) {
   if (!name) return;
   event.preventDefault();
   event.stopPropagation();
-  const origin = { anchor: cell.dataset.lineAnchor, top: cell.getBoundingClientRect().top };
+  const origin = position(cell);
   const table = event.target.closest("[data-diff-anchor]");
   const isPython = table?.ariaLabel?.trim().endsWith(".py") ?? false;
   if (showLocal(cell, caret, name, isPython, origin)) return;
@@ -347,7 +374,7 @@ async function openDefinition(event) {
 
 function start() {
   document.addEventListener("click", openDefinition, true);
-  document.addEventListener("keydown", onBackShortcut, true);
+  document.addEventListener("keydown", onJumpShortcut, true);
   const badge = document.createElement("span");
   badge.id = "pr-lines-viewed-count";
   let current = null;
