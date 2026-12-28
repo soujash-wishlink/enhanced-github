@@ -21,3 +21,7 @@ Rest the mouse on a name to see its inputs and output in a popup.
 ```bash
 node test.js
 ```
+
+## Ideas
+
+New ideas start in [review required](ideas/review-required.md), then move to [accepted](ideas/accepted.md) or [rejected](ideas/rejected.md).

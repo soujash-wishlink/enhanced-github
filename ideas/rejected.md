@@ -1,0 +1,8 @@
+# Rejected
+
+Tried or considered, and not kept.
+
+- **Contract changes:** a list of functions whose inputs or output changed, old next to new. Not useful in practice.
+- **Hold `Cmd` to preview:** holding a key was extra work. Replaced by a plain hover.
+- **Whole method in the preview:** too much to read. Inputs and output are enough.
+- **`+` and `−` signs on the counts:** misleading. The colors are enough.
