@@ -32,9 +32,9 @@ function format({ added, deleted }) {
     total: added.total + deleted.total,
   });
   return {
-    added: { text: `+${ratio(added)}`, fraction: fraction(added) },
-    deleted: { text: `−${ratio(deleted)}`, fraction: fraction(deleted) },
-    overall: { text: `${Math.floor(overall * 100)}%`, fraction: overall },
+    added: { text: ratio(added), fraction: fraction(added), title: "Added lines reviewed" },
+    deleted: { text: ratio(deleted), fraction: fraction(deleted), title: "Deleted lines reviewed" },
+    overall: { text: `${Math.floor(overall * 100)}%`, fraction: overall, title: "All changed lines reviewed" },
   };
 }
 
@@ -307,9 +307,10 @@ function start() {
 
   const show = (parts) =>
     badge.replaceChildren(
-      ...Object.entries(parts).map(([name, { text, fraction }]) => {
+      ...Object.entries(parts).map(([name, { text, fraction, title = "" }]) => {
         const part = document.createElement("span");
         part.className = name;
+        part.title = title;
         if (fraction !== undefined) part.append(createRing(fraction));
         part.append(text);
         return part;

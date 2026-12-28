@@ -12,6 +12,7 @@ assert.deepStrictEqual(summary, {
   deleted: { viewed: 200, total: 201 },
 });
 assert.strictEqual(format(summary).overall.text, "60%");
+assert.strictEqual(format(summary).deleted.text, "200 / 201");
 assert.strictEqual(format(summarize([])).overall.text, "100%");
 for (const path of [
   "app/tests/factories.py", "app/test_models.py", "app/tests.py", "conftest.py", "src/__tests__/a.js",

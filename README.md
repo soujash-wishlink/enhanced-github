@@ -2,7 +2,7 @@
 
 Chrome extension that shows how many added and deleted lines you have reviewed on a GitHub pull request, based on files marked **Viewed**.
 
-`◔ +17 / 345   ◔ −3 / 227   ◔ 3%   ◔ 1 / 18 viewed`
+`◔ 17 / 345   ◔ 3 / 227   ◔ 3%   ◔ 1 / 18 viewed`
 
 Cmd+click (Ctrl+click on Windows and Linux) a name in the diff to open its definition. Local variables and parameters scroll to where they are set. If the definition is in the diff, the page scrolls to it. If it is elsewhere in a changed file, that file opens on the PR branch. Otherwise it searches the main branch, and tells you if the name is not defined in the repository.
 
