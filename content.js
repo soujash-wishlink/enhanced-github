@@ -3,6 +3,8 @@ const VIEWED_LABEL = /^([\d,]+) of [\d,]+ files? viewed$/;
 const MAX_ATTEMPTS = 6;
 const PARALLEL_SAVES = 5;
 const PARALLEL_LOOKUPS = 10;
+const PREVIEW_LINES = 20;
+const HOVER_DELAY = 500;
 const TEST_FILE = new RegExp(
   [
     "(^|/)(tests?|__tests__|__snapshots__|specs?|e2e|androidTest)/",
@@ -167,17 +169,20 @@ function filesToSearch(files, clicked) {
     .sort((a, b) => rank(a) - rank(b));
 }
 
-const symbolRequests = new Map();
+const requests = new Map();
 
-function fetchSymbols(fileUrl) {
-  if (!symbolRequests.has(fileUrl)) {
-    const request = fetchPayload(fileUrl).then(
-      (payload) => Object.values(payload).find((route) => route?.symbols)?.symbols.symbols ?? [],
-    );
-    request.catch(() => symbolRequests.delete(fileUrl));
-    symbolRequests.set(fileUrl, request);
+function once(key, load) {
+  if (!requests.has(key)) {
+    const request = load();
+    request.catch(() => requests.delete(key));
+    requests.set(key, request);
   }
-  return symbolRequests.get(fileUrl);
+  return requests.get(key);
+}
+
+async function fetchSymbols(fileUrl) {
+  const payload = await once(fileUrl, () => fetchPayload(fileUrl));
+  return Object.values(payload).find((route) => route?.symbols)?.symbols.symbols ?? [];
 }
 
 function findSymbol(symbols, name, type) {
@@ -193,20 +198,22 @@ function blobUrl(path, { pullRequest }, filePath) {
 }
 
 async function findInRepo(path, changes, name, type) {
-  const payload = await fetchPayload(definitionSearchUrl(path, type));
+  const searchUrl = definitionSearchUrl(path, type || name);
+  const payload = await once(searchUrl, () => fetchPayload(searchUrl));
   const results = Object.values(payload).find((route) => route?.results)?.results ?? [];
   const paths = [...new Set(results.map((result) => result.path))].slice(0, PARALLEL_LOOKUPS);
   const found = await Promise.all(
     paths.map(async (filePath) => {
-      const url = blobUrl(path, changes, filePath);
-      const symbol = findSymbol(await fetchSymbols(url).catch(() => []), name, type);
-      return symbol && { symbol, url: `https://github.com${url}#L${symbol.ident_utf16.start.line_number + 1}` };
+      const symbols = await fetchSymbols(blobUrl(path, changes, filePath)).catch(() => []);
+      return { filePath, symbol: findSymbol(symbols, name, type) };
     }),
   );
-  const types = found.filter(Boolean);
+  const types = found.filter(({ symbol }) => symbol);
   const members = types.filter(({ symbol }) => symbol.name === name);
   const matches = members.length ? members : types;
-  return matches.length === 1 ? { url: matches[0].url } : null;
+  if (matches.length !== 1) return null;
+  const [{ filePath, symbol }] = matches;
+  return locate(path, changes, filePath, symbol.ident_utf16.start.line_number + 1);
 }
 
 function importAt(line, offset, isPython) {
@@ -255,19 +262,21 @@ function resolveImport(spec, from, paths, isPython) {
 function locate(path, { diffSummaries, diffContents, pullRequest }, filePath, line) {
   const url = `https://github.com${blobUrl(path, { pullRequest }, filePath)}#L${line}`;
   const file = diffSummaries.find((f) => f.path === filePath);
-  if (!file) return { url };
+  if (!file) return { url, filePath, line };
   const lines = diffContents.find((diff) => diff.pathDigest === file.pathDigest)?.diffLines;
   const mayBeInDiff = !lines || lines.some((l) => l.right === line);
-  return { url, diffId: `diff-${file.pathDigest}`, line, mayBeInDiff };
+  return { url, filePath, line, diffId: `diff-${file.pathDigest}`, mayBeInDiff };
 }
 
 async function findImport(path, changes, specs, diffAnchor, isPython) {
   const [, owner, repo] = path.split("/");
-  const response = await fetch(`/${owner}/${repo}/tree-list/${changes.pullRequest.comparison.headOid}`, {
-    headers: { accept: "application/json", "x-requested-with": "XMLHttpRequest" },
+  const listUrl = `/${owner}/${repo}/tree-list/${changes.pullRequest.comparison.headOid}`;
+  const { paths } = await once(listUrl, async () => {
+    const headers = { accept: "application/json", "x-requested-with": "XMLHttpRequest" };
+    const response = await fetch(listUrl, { headers });
+    if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
+    return response.json();
   });
-  if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
-  const { paths } = await response.json();
   const from = changes.diffSummaries.find((file) => `diff-${file.pathDigest}` === diffAnchor).path;
   for (const spec of specs.filter(Boolean)) {
     const filePath = resolveImport(spec, from, paths, isPython);
@@ -462,15 +471,10 @@ function visibleLines(cell) {
   return { cells, lines, clicked: cells.indexOf(cell) };
 }
 
-function showLocal({ cells, lines, clicked }, owner, name, isPython, origin) {
-  const isOwnMember = OWN_INSTANCE.includes(owner);
-  if (owner !== null && !isOwnMember) return false;
-  const found = isOwnMember
-    ? findMember(lines, clicked, name)
-    : findLocal(lines, clicked, name, isPython);
-  if (found < 0) return false;
-  jumpTo(cells[found], origin);
-  return true;
+function findVisible({ lines, clicked }, { spec, owner, name, isPython }) {
+  if (spec) return -1;
+  if (OWN_INSTANCE.includes(owner)) return findMember(lines, clicked, name);
+  return owner === null ? findLocal(lines, clicked, name, isPython) : -1;
 }
 
 async function showInDiff({ diffId, line, mayBeInDiff }, origin) {
@@ -493,7 +497,7 @@ async function showInDiff({ diffId, line, mayBeInDiff }, origin) {
 }
 
 async function hasNoResults(searchUrl) {
-  const payload = await fetchPayload(searchUrl);
+  const payload = await once(searchUrl, () => fetchPayload(searchUrl));
   const search = Object.values(payload).find((route) => route?.result_count !== undefined);
   return search?.result_count === 0 && !search.errors?.length;
 }
@@ -510,40 +514,57 @@ function showMessage(text, x, y) {
   setTimeout(() => message.remove(), 2500);
 }
 
-async function openDefinition(event) {
-  const path = location.pathname;
-  if (!(event.metaKey || event.ctrlKey) || !PR_CHANGES.test(path)) return;
-  const cell = event.target.closest("[data-line-anchor]");
-  if (!cell || !event.target.closest("[data-diff-text-inner]")) return;
-  const caret = document.caretPositionFromPoint(event.clientX, event.clientY);
-  if (caret?.offsetNode.nodeType !== Node.TEXT_NODE) return;
-  const table = event.target.closest("[data-diff-anchor]");
+const KEYWORDS = new Set(
+  ("if else elif for while return const let var function class def import from export interface extends implements " +
+    "new await async private public protected readonly static try except catch finally raise throw with as in is not " +
+    "and or None True False null undefined true false this self cls super void").split(" "),
+);
+
+function readTarget(element, x, y) {
+  const cell = element?.closest("[data-line-anchor]");
+  if (!PR_CHANGES.test(location.pathname) || !cell || !element.closest("[data-diff-text-inner]")) return null;
+  const caret = document.caretPositionFromPoint(x, y);
+  if (caret?.offsetNode.nodeType !== Node.TEXT_NODE || !cell.contains(caret.offsetNode)) return null;
+  const table = element.closest("[data-diff-anchor]");
   const isPython = table?.ariaLabel?.trim().endsWith(".py") ?? false;
   const before = textBefore(cell, caret);
   const line = cell.querySelector("[data-diff-text-inner]").textContent;
   const spec = importAt(line, before.length, isPython);
   const name = wordAt(caret.offsetNode.data, caret.offset);
-  if (!spec && !name) return;
+  const owner = ownerOf(before);
+  if (!spec && (!name || (owner === null && KEYWORDS.has(name)))) return null;
+  return { cell, caret, before, line, spec, name, owner, isPython, diffAnchor: table?.dataset.diffAnchor };
+}
+
+async function findDefinition(path, { line, spec, name, owner, isPython, diffAnchor }, type) {
+  const changes = await once(path, () => fetchChanges(path));
+  const child = isPython ? submodule(line, spec ? null : name) : null;
+  const file = spec || child ? await findImport(path, changes, [spec, child], diffAnchor, isPython) : null;
+  if (spec || file) return file;
+  const found = await findInPullRequest(path, changes, name, type, diffAnchor);
+  return found ?? (type || owner === null ? findInRepo(path, changes, name, type) : null);
+}
+
+const ownerType = ({ lines, clicked }, { owner, isPython }) => owner && typeOf(lines, clicked, owner, isPython);
+
+async function openDefinition(event) {
+  hidePreview();
+  if (!event.metaKey && !event.ctrlKey) return;
+  const target = readTarget(event.target, event.clientX, event.clientY);
+  if (!target) return;
   event.preventDefault();
   event.stopPropagation();
+  const path = location.pathname;
+  const { cell, spec, name, owner } = target;
   const origin = position(cell);
-  const owner = ownerOf(before);
   const visible = visibleLines(cell);
-  if (!spec && showLocal(visible, owner, name, isPython, origin)) return;
-  const type = owner && typeOf(visible.lines, visible.clicked, owner, isPython);
-  const diffAnchor = table?.dataset.diffAnchor;
+  const found = findVisible(visible, target);
+  if (found >= 0) return jumpTo(visible.cells[found], origin);
+  const type = ownerType(visible, target);
   // Chrome blocks new tabs about 5 seconds after a click, so slow lookups reserve one early.
   let tab = null;
   const reserveTab = setTimeout(() => (tab = window.open("about:blank", "_blank")), 3000);
-  const definition = await fetchChanges(path)
-    .then(async (changes) => {
-      const child = isPython ? submodule(line, spec ? null : name) : null;
-      const file = spec || child ? await findImport(path, changes, [spec, child], diffAnchor, isPython) : null;
-      if (spec || file) return file;
-      const found = await findInPullRequest(path, changes, name, type, diffAnchor);
-      return found ?? (type ? findInRepo(path, changes, name, type) : null);
-    })
-    .catch(() => undefined);
+  const definition = await findDefinition(path, target, type).catch(() => undefined);
   const shown = definition && (await showInDiff(definition, origin));
   const url = definition?.url ?? definitionSearchUrl(path, type || name || spec);
   const missing = spec ? !definition : definition === null && (await hasNoResults(url).catch(() => false));
@@ -556,9 +577,196 @@ async function openDefinition(event) {
   else window.open(url, "_blank");
 }
 
+function snippet(lines, start) {
+  const indent = (line) => line.search(/\S/);
+  const base = indent(lines[start]);
+  let end = start + 1;
+  while (end < lines.length && end - start < PREVIEW_LINES) {
+    const isClosing = indent(lines[end]) === base && /^\s*[)}\]]/.test(lines[end]);
+    if (indent(lines[end]) >= 0 && indent(lines[end]) <= base && !isClosing) break;
+    end++;
+    if (isClosing && !/[:{(]\s*$/.test(lines[end - 1])) break;
+  }
+  const block = lines.slice(start, end);
+  while (!block.at(-1).trim()) block.pop();
+  const isCut = end - start === PREVIEW_LINES && end < lines.length;
+  return block.map((line) => line.slice(Math.min(base, Math.max(indent(line), 0)))).join("\n") + (isCut ? "\n…" : "");
+}
+
+function signature(lines, start) {
+  const text = lines.slice(start, start + 40).join("\n");
+  const isArrow = /^\s*(?:export\s+|default\s+)*(?:const|let|var)\b/.test(text);
+  let depth = 0;
+  let quote = null;
+  let end = 0;
+  for (; end < text.length; end++) {
+    const char = text[end];
+    if (quote) {
+      if (char === quote) quote = null;
+    } else if (/["'`]/.test(char)) quote = char;
+    else if (/[)\]}]/.test(char)) depth--;
+    else if (/[([]/.test(char)) depth++;
+    else if (char === "{") {
+      const isType = depth > 0 || /[:=|&]\s*$/.test(text.slice(0, end));
+      if (!isType) break;
+      depth++;
+    } else if (depth === 0) {
+      const restOfLine = text.slice(end + 1).split("\n")[0];
+      if (char === ";" || (char === "\n" && !/[=|&,]\s*$/.test(text.slice(0, end)))) break;
+      if (char === ":" && /^\s*(?:#.*)?$/.test(restOfLine)) break;
+      if (isArrow && text.startsWith("=>", end)) break;
+    }
+  }
+  const indent = text.search(/\S/);
+  return text
+    .slice(0, end)
+    .trimEnd()
+    .split("\n")
+    .map((line) => line.slice(Math.min(indent, Math.max(line.search(/\S/), 0))))
+    .join("\n")
+    .replace(/^(?:(?:export|default|declare|abstract|public|static|override)\s+)+/, "")
+    .replace(/^\s*(?:self|cls),?\n/m, "")
+    .replace(/\((?:self|cls)\b(?:,\s*)?/, "(");
+}
+
+function contract(lines, start) {
+  if (/^\s*(?:\w+\s+)*(?:interface|enum|type|struct|trait|protocol)\s+\w/.test(lines[start])) {
+    return snippet(lines, start).replace(/^(?:(?:export|declare)\s+)+/, "");
+  }
+  if (!CLASS_HEADER.test(lines[start])) return signature(lines, start);
+  const indent = (line) => line.search(/\S/);
+  const base = indent(lines[start]);
+  let end = start + 1;
+  while (end < lines.length && (indent(lines[end]) > base || /^\s*(?:[){].*)?$/.test(lines[end]))) end++;
+  const body = lines.slice(start + 1, end);
+  const memberIndent = Math.min(...body.map(indent).filter((i) => i > base));
+  const isPrivate = /^\s*(?:private|protected|_|#|(?:async\s+)?def\s+_(?!_init__\b))/;
+  const isMember = /^\s*(?:[\w$]+\s+)*[\w$]+\s*[?!]?\s*(?:<[^(]*>)?[(:]/;
+  const isPublic = (line) => isMember.test(line) && !isPrivate.test(line);
+  const members = body
+    .map((line, i) => (indent(line) === memberIndent && isPublic(line) ? signature(lines, start + 1 + i) : null))
+    .filter(Boolean)
+    .map((member) => member.replace(/^/gm, "  "));
+  return [signature(lines, start), ...members].join("\n");
+}
+
+const TOKENS = new RegExp(
+  [
+    /(?<string>(["'`]).*?\2)/,
+    /(?<keyword>\b(?:async|await|class|const|constructor|def|enum|export|extends|fn|for|from|fun|func|function|implements|import|in|interface|is|let|new|of|private|protected|public|readonly|return|static|type|var|with|as|except|catch)\b)/,
+    /(?<constant>\b(?:string|number|boolean|void|unknown|any|never|null|undefined|true|false|None|True|False|int|float|str|bool|dict|list|bytes|\d+)\b)/,
+    /(?<called>[\p{L}_$][\p{L}\p{N}_$]*(?=\s*(?:<[^()]*>)?\())/,
+    /(?<type>\b[A-Z][\w$]*)/,
+  ].map((r) => r.source).join("|"),
+  "gu",
+);
+const TOKEN_CLASSES = { string: "pl-s", keyword: "pl-k", constant: "pl-c1", called: "pl-en", type: "pl-v" };
+
+function colorize(code) {
+  const parts = [];
+  let last = 0;
+  for (const match of code.matchAll(TOKENS)) {
+    const kind = Object.keys(TOKEN_CLASSES).find((key) => match.groups[key]);
+    const span = document.createElement("span");
+    span.className = TOKEN_CLASSES[kind];
+    span.textContent = match[0];
+    parts.push(code.slice(last, match.index), span);
+    last = match.index + match[0].length;
+  }
+  return [...parts, code.slice(last)];
+}
+
+async function readDefinition(path, target) {
+  const visible = visibleLines(target.cell);
+  const found = findVisible(visible, target);
+  if (found === visible.clicked) return null;
+  if (found >= 0) {
+    const foundLine = visible.cells[found].dataset.lineAnchor.match(/\d+$/)[0];
+    return { title: `line ${foundLine}`, code: contract(visible.lines, found) };
+  }
+  const { spec, name, owner, line, diffAnchor, before } = target;
+  const isCalled = /^[\p{L}\p{N}_$]*\s*(?:<[^()]*>)?\(/u.test(line.slice(before.length));
+  // Lowercase names that are not called are rarely definitions, and GitHub limits searches.
+  if (!spec && owner === null && !isCalled && !/^[A-Z]/.test(name)) return null;
+  const type = ownerType(visible, target);
+  if (!spec && owner !== null && !type) return null;
+  const definition = await findDefinition(path, target, type);
+  const clickedLine = Number(target.cell.dataset.lineAnchor.match(/\d+$/)[0]);
+  if (!definition || (definition.diffId === diffAnchor && definition.line === clickedLine)) return null;
+  const rawUrl = definition.url.replace("/blob/", "/raw/").replace(/#.*/, "");
+  const text = await once(rawUrl, async () => {
+    const response = await fetch(rawUrl);
+    if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
+    return response.text();
+  });
+  const lines = text.split(/\r?\n/);
+  const fileName = definition.filePath.split("/").pop();
+  if (!spec) return { title: `${fileName}, line ${definition.line}`, code: contract(lines, definition.line - 1) };
+  const symbols = await fetchSymbols(definition.url.replace(/^https:\/\/github\.com|#.*/g, ""));
+  const topLevel = symbols.filter((s) => s.fully_qualified_name === s.name).slice(0, 5);
+  const code = topLevel.map((s) => contract(lines, s.ident_utf16.start.line_number)).join("\n\n");
+  return code ? { title: fileName, code } : null;
+}
+
+let previewKey = null;
+let previewTimer;
+
+function hidePreview() {
+  previewKey = null;
+  clearTimeout(previewTimer);
+  document.getElementById("pr-lines-viewed-preview")?.remove();
+}
+
+function renderPreview({ title, code }, { x, y }) {
+  document.getElementById("pr-lines-viewed-preview")?.remove();
+  const popup = document.createElement("div");
+  popup.id = "pr-lines-viewed-preview";
+  popup.setAttribute("role", "tooltip");
+  const pre = document.createElement("pre");
+  const lines = code.split("\n");
+  pre.append(...colorize(lines.slice(0, PREVIEW_LINES).join("\n")), lines.length > PREVIEW_LINES ? "\n…" : "");
+  const source = document.createElement("div");
+  source.textContent = title;
+  popup.append(pre, source);
+  document.body.append(popup);
+  const { width, height } = popup.getBoundingClientRect();
+  const below = y + 18;
+  popup.style.left = `${Math.max(8, Math.min(x, innerWidth - width - 8))}px`;
+  popup.style.top = `${below + height < innerHeight ? below : Math.max(8, y - height - 14)}px`;
+}
+
+function isOverText({ caret }, { x, y }) {
+  const range = document.createRange();
+  range.selectNodeContents(caret.offsetNode);
+  return [...range.getClientRects()].some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
+}
+
+function isPlainText({ caret }) {
+  return caret.offsetNode.parentElement.closest(".pl-c, .pl-s, .pl-s1")?.matches(".pl-c, .pl-s");
+}
+
+function onHover(event) {
+  const at = { x: event.clientX, y: event.clientY };
+  const target = event.buttons ? null : readTarget(event.target, at.x, at.y);
+  if (!target || !isOverText(target, at) || (!target.spec && isPlainText(target))) return hidePreview();
+  const wordStart = target.before.replace(/[\p{L}\p{N}_$]*$/u, "").length;
+  const key = `${target.cell.dataset.lineAnchor}:${target.spec ?? wordStart}`;
+  if (key === previewKey) return;
+  hidePreview();
+  previewKey = key;
+  previewTimer = setTimeout(async () => {
+    const preview = await readDefinition(location.pathname, target).catch(() => null);
+    if (preview && key === previewKey) renderPreview(preview, at);
+  }, HOVER_DELAY);
+}
+
 function start() {
   document.addEventListener("click", openDefinition, true);
   document.addEventListener("keydown", onJumpShortcut, true);
+  document.addEventListener("mousemove", onHover, true);
+  document.addEventListener("mousedown", hidePreview, true);
+  document.documentElement.addEventListener("mouseleave", hidePreview);
+  for (const type of ["scroll", "blur"]) window.addEventListener(type, hidePreview, true);
   const badge = document.createElement("span");
   badge.id = "pr-lines-viewed-count";
   let current = null;
@@ -618,6 +826,7 @@ function start() {
     if (!counter) {
       current = null;
       clearJumps();
+      requests.clear();
       badge.remove();
       badge.replaceChildren();
       return;
@@ -631,4 +840,4 @@ function start() {
 }
 
 if (typeof document !== "undefined") start();
-else module.exports = { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport };
+else module.exports = { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract };

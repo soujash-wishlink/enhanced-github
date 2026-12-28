@@ -1,5 +1,5 @@
 const assert = require("node:assert");
-const { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport } = require("./content.js");
+const { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract } = require("./content.js");
 
 const summary = summarize([
   { linesAdded: 1000, linesDeleted: 200, markedAsViewed: true },
@@ -147,4 +147,25 @@ for (const [spec, file] of [
 assert.strictEqual(submodule("from app.type import type as t"), "app.type.type");
 assert.strictEqual(submodule("from . import models, views", "views"), ".views");
 assert.strictEqual(submodule("import app.type"), null);
+assert.strictEqual(snippet(ts, 9), "return this.storage.read(this.users);");
+assert.strictEqual(snippet(ts, 7), "execute(): Record<string, string> {\n  this.late = this.count;\n  return this.storage.read(this.users);\n}");
+assert.strictEqual(snippet(["def a(", "    b,", "):", "    return b", "", "c = 1"], 0), "def a(\n    b,\n):\n    return b");
+assert.strictEqual(snippet(["class A:", ...Array(20).fill("    x")], 0).split("\n").length, 21);
+const contracts = [
+  ["  static run(\n    a: A,\n    b = '{',\n  ): B {\n    return 1;", "run(\n  a: A,\n  b = '{',\n): B"],
+  ["export const add = (a: number): number => {\n  return a;", "const add = (a: number): number"],
+  ["  read(): { a: string } {\n  }", "read(): { a: string }"],
+  ["export interface P {\n  read(): A;\n}\nx", "interface P {\n  read(): A;\n}"],
+  ["    async def run(\n        self,\n        a: A,\n    ) -> B:\n        pass", "async def run(\n    a: A,\n) -> B"],
+  ["except A as e:\n    x", "except A as e"],
+  [
+    "export class A {\n  private x: X;\n  constructor(private readonly s: S) {}\n\n  go(a: A): B {\n    if (a) {}\n  }\n  private no() {}\n}\ny",
+    "class A\n  constructor(private readonly s: S)\n  go(a: A): B",
+  ],
+  [
+    "class A:\n    n: int = 1\n    def __init__(self, u: U):\n        self.u = u\n    def _no(self):\n        pass\n    def go(self) -> B:\n        pass",
+    "class A\n  n: int = 1\n  def __init__(u: U)\n  def go() -> B",
+  ],
+];
+for (const [code, expected] of contracts) assert.strictEqual(contract(code.split("\n"), 0), expected);
 console.log("ok");
