@@ -212,12 +212,57 @@ function expandFile(file) {
   [...file.querySelectorAll("button")].find((button) => label(button) === "Expand file")?.click();
 }
 
-function highlight(row) {
-  row.scrollIntoView({ block: "center" });
+const jumps = [];
+const IS_MAC = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
+
+function renderBackButton() {
+  const existing = document.getElementById("pr-lines-viewed-back");
+  if (!jumps.length) return existing?.remove();
+  if (existing) return;
+  const button = document.createElement("button");
+  button.id = "pr-lines-viewed-back";
+  button.type = "button";
+  button.textContent = IS_MAC ? "← Back  ⌃ −" : "← Back";
+  button.title = "Return to where you clicked";
+  button.addEventListener("click", goBack);
+  document.getElementById("pr-lines-viewed-count")?.before(button);
+}
+
+function clearJumps() {
+  jumps.length = 0;
+  renderBackButton();
+}
+
+function flash(row) {
   row.animate([{ backgroundColor: "rgba(210, 153, 34, 0.6)" }, {}], 2500);
 }
 
-function showLocal(cell, caret, name, isPython) {
+function goBack() {
+  const { anchor, top } = jumps.pop();
+  renderBackButton();
+  const row = document.querySelector(`[data-line-anchor="${anchor}"]`);
+  if (!row) return document.getElementById(anchor.replace(/[LR]\d+$/, ""))?.scrollIntoView();
+  window.scrollBy(0, row.getBoundingClientRect().top - top);
+  flash(row);
+}
+
+function onBackShortcut(event) {
+  // Mac only: Ctrl and minus zooms out on Windows and Linux.
+  if (!IS_MAC || !jumps.length || event.code !== "Minus") return;
+  if (!event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  event.preventDefault();
+  event.stopPropagation();
+  goBack();
+}
+
+function jumpTo(row, origin) {
+  if (row.dataset.lineAnchor !== origin.anchor) jumps.push(origin);
+  renderBackButton();
+  row.scrollIntoView({ block: "center" });
+  flash(row);
+}
+
+function showLocal(cell, caret, name, isPython, origin) {
   const before = document.createRange();
   before.setStart(cell.querySelector("[data-diff-text-inner]"), 0);
   before.setEnd(caret.offsetNode, caret.offset);
@@ -229,11 +274,11 @@ function showLocal(cell, caret, name, isPython) {
   const lines = cells.map((c) => c.querySelector("[data-diff-text-inner]").textContent);
   const found = findLocal(lines, cells.indexOf(cell), name, isPython);
   if (found < 0) return false;
-  highlight(cells[found]);
+  jumpTo(cells[found], origin);
   return true;
 }
 
-async function showInDiff({ diffId, line, mayBeInDiff }) {
+async function showInDiff({ diffId, line, mayBeInDiff }, origin) {
   const findRow = () => document.querySelector(`[data-line-anchor="${diffId}R${line}"]`);
   let row = findRow();
   const file = document.getElementById(diffId);
@@ -248,7 +293,7 @@ async function showInDiff({ diffId, line, mayBeInDiff }) {
     if (!row) window.scrollTo(0, scrollY);
   }
   if (!row) return false;
-  highlight(row);
+  jumpTo(row, origin);
   return true;
 }
 
@@ -273,23 +318,24 @@ function showMessage(text, x, y) {
 async function openDefinition(event) {
   const path = location.pathname;
   if (!(event.metaKey || event.ctrlKey) || !PR_CHANGES.test(path)) return;
-  if (!event.target.closest("[data-diff-text-inner]")) return;
+  const cell = event.target.closest("[data-line-anchor]");
+  if (!cell || !event.target.closest("[data-diff-text-inner]")) return;
   const caret = document.caretPositionFromPoint(event.clientX, event.clientY);
   if (caret?.offsetNode.nodeType !== Node.TEXT_NODE) return;
   const name = wordAt(caret.offsetNode.data, caret.offset);
   if (!name) return;
   event.preventDefault();
   event.stopPropagation();
-  const cell = event.target.closest("[data-line-anchor]");
+  const origin = { anchor: cell.dataset.lineAnchor, top: cell.getBoundingClientRect().top };
   const table = event.target.closest("[data-diff-anchor]");
   const isPython = table?.ariaLabel?.trim().endsWith(".py") ?? false;
-  if (cell && showLocal(cell, caret, name, isPython)) return;
+  if (showLocal(cell, caret, name, isPython, origin)) return;
   const diffAnchor = table?.dataset.diffAnchor;
   // Chrome blocks new tabs about 5 seconds after a click, so slow lookups reserve one early.
   let tab = null;
   const reserveTab = setTimeout(() => (tab = window.open("about:blank", "_blank")), 3000);
   const definition = await findInPullRequest(path, name, diffAnchor).catch(() => undefined);
-  const shown = definition && (await showInDiff(definition));
+  const shown = definition && (await showInDiff(definition, origin));
   const url = definition?.url ?? definitionSearchUrl(path, name);
   const missing = definition === null && (await hasNoResults(url).catch(() => false));
   clearTimeout(reserveTab);
@@ -301,6 +347,7 @@ async function openDefinition(event) {
 
 function start() {
   document.addEventListener("click", openDefinition, true);
+  document.addEventListener("keydown", onBackShortcut, true);
   const badge = document.createElement("span");
   badge.id = "pr-lines-viewed-count";
   let current = null;
@@ -359,6 +406,7 @@ function start() {
     const counter = PR_CHANGES.test(path) ? findCounter() : null;
     if (!counter) {
       current = null;
+      clearJumps();
       badge.remove();
       badge.replaceChildren();
       return;

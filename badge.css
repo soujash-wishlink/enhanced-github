@@ -21,16 +21,21 @@
 #pr-lines-viewed-count button + button { margin-left: -8px; }
 #pr-lines-viewed-count .added { color: var(--fgColor-success, #1a7f37); }
 #pr-lines-viewed-count .deleted { color: var(--fgColor-danger, #d1242f); }
-#pr-lines-viewed-count button {
+#pr-lines-viewed-count button,
+#pr-lines-viewed-back {
   padding: 2px 8px;
   border: 1px solid var(--borderColor-default, #000);
   border-radius: 6px;
   background: transparent;
   color: var(--fgColor-default, #000);
   font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: pre;
   cursor: pointer;
 }
-#pr-lines-viewed-count button:hover:enabled { background: var(--bgColor-muted, #f6f8fa); }
+#pr-lines-viewed-count button:hover:enabled,
+#pr-lines-viewed-back:hover { background: var(--bgColor-muted, #f6f8fa); }
 #pr-lines-viewed-count button:disabled { opacity: 0.5; cursor: default; }
 #pr-lines-viewed-message {
   position: fixed;
