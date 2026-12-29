@@ -920,6 +920,7 @@ async function openInEditor(cell, { shiftKey, clientX: x, clientY: y }) {
     }
     if (result.error) return showMessage(result.error, x, y, 8000);
     if (!result.opened) followEditorLink(editorUrl(choice.editor, result.folder, file.path, line));
+    chrome.runtime.sendMessage({ type: "clean" });
     if (!result.isCurrent) showMessage("Not updated to the latest PR code, because this folder has your own changes", x, y, 8000);
   } catch {
     showMessage("Could not open the editor, reload the page", x, y);

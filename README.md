@@ -30,7 +30,7 @@ python3 helper/install.py
 
 On a Mac, click **Allow** when **Enhanced GitHub Helper** asks for access to your Documents folder.
 
-**↗** then finds your clone and puts the PR's code in its own folder beside it, such as `my-repo-prs/pr-123`. Your clone's branch and unfinished work stay as they are. VS Code and Cursor open that folder at the line. The other editors open only the file. A PR folder with your own changes is never updated. Delete PR folders when you no longer need them. To remove the helper, run `python3 helper/install.py --remove`.
+**↗** then finds your clone and puts the PR's code in its own folder, such as `Documents/enhanced-github/owner/my-repo/pr-123`. Your clone's branch and unfinished work stay as they are. VS Code and Cursor open that folder at the line. The other editors open only the file. A PR folder with your own changes is never updated. Each click also deletes PR folders that you did not open from GitHub for 7 days, with their `node_modules`. It keeps a folder that has your changes, new files or commits. To remove the helper, run `python3 helper/install.py --remove`.
 
 Without the helper, **↗** opens the file in your own clone, so check out the PR branch first.
 
@@ -38,6 +38,7 @@ Without the helper, **↗** opens the file in your own clone, so check out the P
 
 ```bash
 node test.js
+python3 helper/test_open_pr.py
 ```
 
 ## Ideas

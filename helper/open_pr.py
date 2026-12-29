@@ -8,9 +8,20 @@ import shutil
 import struct
 import subprocess
 import sys
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 HOME = Path.home()
+COPIES = HOME / "Documents/enhanced-github"
+DELETED = COPIES / ".deleted"
+MARKER = "enhanced-github-commit"
+KEEP_SECONDS = 7 * 24 * 60 * 60
+# Ignored files that tools make again. Any other ignored file, such as .env, can be the user's work.
+REBUILT = {
+    "node_modules", ".expo", ".next", ".turbo", ".cache", "dist", "build", "coverage", "Pods", ".gradle", ".venv",
+    "venv", "__pycache__", ".pytest_cache", ".DS_Store",
+}
 SEARCH_DEPTH = 5
 SKIPPED = {"Library", "Applications", "Pictures", "Movies", "Music", "Public", "node_modules"}
 # macOS asks for permission to read these, so look in them last.
@@ -74,7 +85,9 @@ def clones_below(root, depth, blocked):
     if depth == 0:
         return
     for entry in entries:
-        if entry.name.startswith(".") or entry.name in SKIPPED or (root == HOME and entry.name in SEARCH_LAST):
+        if entry.name.startswith(".") or entry.name in SKIPPED or Path(entry.path) == COPIES:
+            continue
+        if root == HOME and entry.name in SEARCH_LAST:
             continue
         yield from clones_below(Path(entry.path), depth - 1, blocked)
 
@@ -115,27 +128,85 @@ def fetch_commit(clone, remote, number, commit):
         raise HelperError("GitHub did not return this PR's code")
 
 
-def prepare_copy(clone, remote, number, commit):
-    """Return the PR's folder, and whether it holds the wanted commit."""
-    copy = clone.parent / f"{clone.name}-prs" / f"pr-{number}"
-    git_folder = Path(git(clone, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+@contextmanager
+def locked(folder):
+    git_folder = Path(git(folder, "rev-parse", "--path-format=absolute", "--git-common-dir"))
     with open(git_folder / "enhanced-github.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        yield git_folder
+
+
+def marker_of(copy):
+    """The file that holds the commit this helper put in the copy. Its time is when the copy was last opened."""
+    return Path(git(copy, "rev-parse", "--absolute-git-dir")) / MARKER
+
+
+def is_as_left(copy, marker):
+    """True when the copy is on the commit that this helper put there."""
+    if not marker.exists() or git(copy, "symbolic-ref", "-q", "HEAD", check=False):
+        return False
+    return marker.read_text() == git(copy, "rev-parse", "HEAD")
+
+
+def prepare_copy(clone, remote, repo, number, commit):
+    """Return the PR's folder, and whether it holds the wanted commit."""
+    copy = COPIES / repo / f"pr-{number}"
+    with locked(clone):
         if not (copy / ".git").exists():
             fetch_commit(clone, remote, number, commit)
             git(clone, "worktree", "add", "--force", "--detach", str(copy), commit)
-        marker = Path(git(copy, "rev-parse", "--absolute-git-dir")) / "enhanced-github-commit"
+            marker_of(copy).write_text(commit)
+        marker = marker_of(copy)
+        if marker.exists():
+            os.utime(marker)
         head = git(copy, "rev-parse", "HEAD")
         if head != commit:
             # Move the copy only when it is as this helper left it, so that the user's own work stays.
-            is_own_work = git(copy, "symbolic-ref", "-q", "HEAD", check=False) or not marker.exists()
-            is_own_work = is_own_work or marker.read_text() != head
-            if is_own_work or git(copy, "status", "--porcelain", "--untracked-files=no"):
+            if not is_as_left(copy, marker) or git(copy, "status", "--porcelain", "--untracked-files=no"):
                 return copy, False
             fetch_commit(clone, remote, number, commit)
             git(copy, "checkout", "--detach", commit)
-        marker.write_text(commit)
+            marker.write_text(commit)
     return copy, True
+
+
+def has_own_work(copy, marker):
+    if not is_as_left(copy, marker) or (marker.parent / "locked").exists():
+        return True
+    # This helper only checks out commits. Any other step, such as a commit or a rebase, was the user's.
+    steps = git(copy, "log", "-g", "--format=%gs", "HEAD").splitlines()
+    if any(step and not step.startswith("checkout:") for step in steps):
+        return True
+    status = git(copy, "status", "--porcelain", "-z", "--untracked-files=normal", "--ignored")
+    for entry in filter(None, status.split("\0")):
+        if not entry.startswith("!! ") or Path(entry[3:]).name not in REBUILT:
+            return True
+    return False
+
+
+def clean():
+    """Delete copies that were not opened for a while and hold none of the user's work."""
+    for copy in COPIES.glob("*/*/pr-*"):
+        try:
+            # Only a copy has a .git file. Without it, git would answer for a repo in a parent folder.
+            if copy.is_symlink() or not (copy / ".git").is_file():
+                continue
+            marker = marker_of(copy)
+            with locked(copy) as git_folder:
+                if not marker.exists() or time.time() - marker.stat().st_mtime < KEEP_SECONDS:
+                    continue
+                if has_own_work(copy, marker):
+                    continue
+                # Move first, so that a stop halfway never leaves a broken copy behind.
+                DELETED.mkdir(exist_ok=True)
+                copy.rename(DELETED / f"{copy.name}-{time.time_ns()}")
+                subprocess.run(
+                    ["git", "--git-dir", str(git_folder), "worktree", "remove", "--force", str(copy)],
+                    env=ENV, stdin=subprocess.DEVNULL, capture_output=True, timeout=30,
+                )
+        except (HelperError, OSError, subprocess.TimeoutExpired):
+            continue
+    shutil.rmtree(DELETED, ignore_errors=True)
 
 
 def open_editor(editor, folder, file, line):
@@ -157,11 +228,14 @@ def open_editor(editor, folder, file, line):
 def handle(request):
     if request.get("type") == "ping":
         return {"ok": True}
+    if request.get("type") == "clean":
+        clean()
+        return {"ok": True}
     repo, number, commit = str(request["repo"]), int(request["number"]), str(request["commit"])
-    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+    if not re.fullmatch(r"[\w-][\w.-]*/[\w.-]*[\w-][\w.-]*", repo) or not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise HelperError("Unexpected request")
     clone, remote = find_clone(repo, request.get("folder"))
-    copy, is_current = prepare_copy(clone, remote, number, commit)
+    copy, is_current = prepare_copy(clone, remote, repo, number, commit)
     file = (copy / request["path"]).resolve()
     if copy.resolve() not in file.parents:
         raise HelperError("Unexpected file path")
