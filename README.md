@@ -16,7 +16,7 @@ Works with GitHub's new pull request layout only.
 
 Rest the mouse on a name to see its inputs and output in a popup.
 
-Tick the box beside a file or folder in the file tree to mark it **Viewed**. A folder includes the files in its subfolders. Clear the box to undo. The page updates in place. Viewed files and finished folders turn grey, and each folder shows how many of its files are viewed, such as `3/5`, with a small ring that fills up.
+Tick the box beside a file or folder in the file tree to mark it **Viewed**. A folder includes the files in its subfolders. Clear the box to undo. A folder that is only partly viewed shows `-`, and its box cannot be clicked. The page updates in place. Viewed files and finished folders turn grey, and each folder shows how many of its files are viewed, such as `3/5`, with a small ring that fills up.
 
 Move the mouse over a line and click **↗** at its right end to open that line in your local editor: VS Code, Cursor, Zed, IntelliJ IDEA or PyCharm. Shift+click **↗** to change the editor or the repo folder.
 

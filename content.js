@@ -1028,7 +1028,7 @@ function start() {
       const viewed = files.filter((f) => f.markedAsViewed).length;
       const isFolder = item.hasAttribute("aria-expanded");
       box.checked = viewed === files.length;
-      box.indeterminate = viewed > 0 && !box.checked;
+      box.disabled = box.indeterminate = viewed > 0 && !box.checked;
       box.title = isFolder ? `${viewed} of ${files.length} files viewed in ${item.id}` : viewed ? "Viewed" : "Not viewed";
       box.ariaLabel = `Viewed: ${isFolder ? "all files in " : ""}${item.id}`;
       if (!isFolder) continue;

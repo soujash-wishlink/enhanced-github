@@ -93,6 +93,7 @@
 :has(> .pr-lines-viewed-box:checked) > .PRIVATE_TreeView-item-content a { color: var(--fgColor-muted, #59636e) !important; }
 :has(> .pr-lines-viewed-box:checked) > .PRIVATE_TreeView-item-content svg,
 .pr-lines-viewed-box:checked { opacity: 0.5; }
+.pr-lines-viewed-box:disabled { cursor: default; }
 .pr-lines-viewed-progress {
   display: inline-flex;
   align-items: center;
