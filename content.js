@@ -609,6 +609,7 @@ function snippet(lines, start) {
 
 function signature(lines, start) {
   const text = lines.slice(start, start + 40).join("\n");
+  const continues = CLASS_HEADER.test(lines[start]) ? /[=|&,]\s*$/ : /[=|&]\s*$/;
   const isArrow = /^\s*(?:export\s+|default\s+)*(?:const|let|var)\b/.test(text);
   let depth = 0;
   let quote = null;
@@ -618,15 +619,17 @@ function signature(lines, start) {
     if (quote) {
       if (char === quote) quote = null;
     } else if (/["'`]/.test(char)) quote = char;
-    else if (/[)\]}]/.test(char)) depth--;
-    else if (/[([]/.test(char)) depth++;
+    else if (/[)\]}]/.test(char)) {
+      if (depth > 0) depth--;
+      else if (text.slice(0, end).trim()) break;
+    } else if (/[([]/.test(char)) depth++;
     else if (char === "{") {
-      const isType = depth > 0 || /[:=|&]\s*$/.test(text.slice(0, end));
+      const isType = depth > 0 || /(?:[:=|&]|\b(?:const|let|var)|^)\s*$/.test(text.slice(0, end));
       if (!isType) break;
       depth++;
     } else if (depth === 0) {
       const restOfLine = text.slice(end + 1).split("\n")[0];
-      if (char === ";" || (char === "\n" && !/[=|&,]\s*$/.test(text.slice(0, end)))) break;
+      if (char === ";" || (char === "\n" && !continues.test(text.slice(0, end)))) break;
       if (char === ":" && /^\s*(?:#.*)?$/.test(restOfLine)) break;
       if (isArrow && text.startsWith("=>", end)) break;
     }
@@ -634,7 +637,7 @@ function signature(lines, start) {
   const indent = text.search(/\S/);
   return text
     .slice(0, end)
-    .trimEnd()
+    .replace(/,?\s*$/, "")
     .split("\n")
     .map((line) => line.slice(Math.min(indent, Math.max(line.search(/\S/), 0))))
     .join("\n")
