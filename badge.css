@@ -13,11 +13,16 @@
   align-items: center;
   gap: 4px;
 }
-#pr-lines-viewed-count svg { transform: rotate(-90deg); }
-#pr-lines-viewed-count circle { fill: none; stroke-width: 2; }
-#pr-lines-viewed-count .track { stroke: var(--borderColor-default, #d1d9e0); }
-#pr-lines-viewed-count .progress { stroke: currentColor; stroke-linecap: round; }
-#pr-lines-viewed-count .overall .progress { stroke: var(--fgColor-done, #8250df); }
+#pr-lines-viewed-count svg,
+.pr-lines-viewed-progress svg { transform: rotate(-90deg); }
+#pr-lines-viewed-count circle,
+.pr-lines-viewed-progress circle { fill: none; stroke-width: 2; }
+#pr-lines-viewed-count .track,
+.pr-lines-viewed-progress .track { stroke: var(--borderColor-default, #d1d9e0); }
+#pr-lines-viewed-count .progress,
+.pr-lines-viewed-progress .progress { stroke: currentColor; stroke-linecap: round; }
+#pr-lines-viewed-count .overall .progress,
+.pr-lines-viewed-progress .progress { stroke: var(--fgColor-done, #8250df); }
 #pr-lines-viewed-count button + button { margin-left: -8px; }
 #pr-lines-viewed-count .added { color: var(--fgColor-success, #1a7f37); }
 #pr-lines-viewed-count .deleted { color: var(--fgColor-danger, #d1242f); }
@@ -89,6 +94,9 @@
 :has(> .pr-lines-viewed-box:checked) > .PRIVATE_TreeView-item-content svg,
 .pr-lines-viewed-box:checked { opacity: 0.5; }
 .pr-lines-viewed-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   grid-area: trailingAction;
   align-self: center;
   margin-right: 8px;

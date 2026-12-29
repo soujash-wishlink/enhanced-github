@@ -1038,7 +1038,8 @@ function start() {
         count.ariaHidden = "true";
         row.append(count);
       }
-      count.textContent = `${viewed}/${files.length}`;
+      const text = `${viewed}/${files.length}`;
+      if (count.textContent !== text) count.replaceChildren(text, createRing(viewed / files.length));
     }
   }
 
