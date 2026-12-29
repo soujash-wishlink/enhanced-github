@@ -84,6 +84,18 @@
   cursor: pointer;
 }
 :has(> .pr-lines-viewed-box) > .PRIVATE_TreeView-item-content { padding-left: 29px; }
+:has(> .pr-lines-viewed-box:checked) > .PRIVATE_TreeView-item-content,
+:has(> .pr-lines-viewed-box:checked) > .PRIVATE_TreeView-item-content a { color: var(--fgColor-muted, #59636e) !important; }
+:has(> .pr-lines-viewed-box:checked) > .PRIVATE_TreeView-item-content svg,
+.pr-lines-viewed-box:checked { opacity: 0.5; }
+.pr-lines-viewed-progress {
+  grid-area: trailingAction;
+  align-self: center;
+  margin-right: 8px;
+  color: var(--fgColor-muted, #59636e);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
 #pr-lines-viewed-editor {
   position: fixed;
   z-index: 1;

@@ -1015,8 +1015,10 @@ function start() {
       const files = loaded.groups.get(item.id);
       const row = item.firstElementChild;
       let box = row.querySelector(".pr-lines-viewed-box");
+      let count = row.querySelector(".pr-lines-viewed-progress");
       if (!files) {
         box?.remove();
+        count?.remove();
         continue;
       }
       if (!box) row.append((box = createViewedBox(item)));
@@ -1026,6 +1028,14 @@ function start() {
       box.indeterminate = viewed > 0 && !box.checked;
       box.title = isFolder ? `${viewed} of ${files.length} files viewed in ${item.id}` : viewed ? "Viewed" : "Not viewed";
       box.ariaLabel = `Viewed: ${isFolder ? "all files in " : ""}${item.id}`;
+      if (!isFolder) continue;
+      if (!count) {
+        count = document.createElement("span");
+        count.className = "pr-lines-viewed-progress";
+        count.ariaHidden = "true";
+        row.append(count);
+      }
+      count.textContent = `${viewed}/${files.length}`;
     }
   }
 
