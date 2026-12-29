@@ -15,6 +15,7 @@ const TEST_FILE = new RegExp(
 );
 
 const isTestFile = (path) => TEST_FILE.test(path);
+const filesInFolder = (files, folder) => files.filter((f) => f.path.startsWith(`${folder}/`));
 
 function summarize(files) {
   const viewed = files.filter((f) => f.markedAsViewed);
@@ -770,6 +771,8 @@ function start() {
   const badge = document.createElement("span");
   badge.id = "pr-lines-viewed-count";
   let current = null;
+  let loaded = null;
+  let saving = false;
 
   const show = (parts) =>
     badge.replaceChildren(
@@ -783,6 +786,47 @@ function start() {
       }),
     );
 
+  async function saveAndReload(files, viewed) {
+    saving = true;
+    const controls = document.querySelectorAll("#pr-lines-viewed-count button, .pr-lines-viewed-folder");
+    controls.forEach((control) => (control.disabled = true));
+    const failed = await saveAll(files, viewed);
+    if (failed) alert(`${failed} of ${files.length} files could not be saved.`);
+    location.reload();
+  }
+
+  function createFolderBox(folder) {
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.className = "pr-lines-viewed-folder";
+    // Without this, GitHub also folds the folder or moves the selection.
+    for (const type of ["click", "keydown"]) box.addEventListener(type, (event) => event.stopPropagation());
+    box.addEventListener("change", () => {
+      const viewed = box.checked;
+      const changed = filesInFolder(loaded.files, folder.id).filter((f) => f.markedAsViewed !== viewed);
+      saveAndReload(changed, viewed);
+    });
+    return box;
+  }
+
+  function renderFolderBoxes() {
+    for (const folder of document.querySelectorAll('[role="tree"][aria-label="File Tree"] [role="treeitem"][aria-expanded]')) {
+      const files = filesInFolder(loaded.files, folder.id);
+      const row = folder.firstElementChild;
+      let box = row.querySelector(".pr-lines-viewed-folder");
+      if (!files.length) {
+        box?.remove();
+        continue;
+      }
+      if (!box) row.append((box = createFolderBox(folder)));
+      const viewed = files.filter((f) => f.markedAsViewed).length;
+      box.checked = viewed === files.length;
+      box.indeterminate = viewed > 0 && !box.checked;
+      box.title = `${viewed} of ${files.length} files viewed in ${folder.id}`;
+      box.ariaLabel = `Viewed: all files in ${folder.id}`;
+    }
+  }
+
   function addButton(label, files, viewed, question) {
     const button = document.createElement("button");
     button.type = "button";
@@ -790,16 +834,14 @@ function start() {
     button.disabled = files.length === 0;
     button.addEventListener("click", async () => {
       if (question && !confirm(question)) return;
-      badge.querySelectorAll("button").forEach((b) => (b.disabled = true));
       button.textContent = "Saving…";
-      const failed = await saveAll(files, viewed);
-      if (failed) alert(`${failed} of ${files.length} files could not be saved.`);
-      location.reload();
+      await saveAndReload(files, viewed);
     });
     badge.insertBefore(button, badge.querySelector(".added"));
   }
 
-  function render(files, summary) {
+  function render(path, files, summary) {
+    loaded = { path, files };
     show(format(summary));
     const viewed = files.filter((f) => f.markedAsViewed);
     const tests = files.filter((f) => !f.markedAsViewed && isTestFile(f.path));
@@ -813,7 +855,7 @@ function start() {
       const files = await fetchFiles(path).catch(() => null);
       const summary = files && summarize(files);
       if (key !== current) return;
-      if (summary?.viewedFiles === expected) return render(files, summary);
+      if (summary?.viewedFiles === expected) return render(path, files, summary);
       await new Promise((resolve) => setTimeout(resolve, 500 * attempt));
       if (key !== current) return;
     }
@@ -825,6 +867,7 @@ function start() {
     const counter = PR_CHANGES.test(path) ? findCounter() : null;
     if (!counter) {
       current = null;
+      loaded = null;
       clearJumps();
       requests.clear();
       badge.remove();
@@ -832,6 +875,7 @@ function start() {
       return;
     }
     if (counter.element.previousElementSibling !== badge) counter.element.before(badge);
+    if (loaded?.path === path && !saving) renderFolderBoxes();
     const key = `${path}#${counter.viewedFiles}`;
     if (key === current) return;
     current = key;
@@ -840,4 +884,4 @@ function start() {
 }
 
 if (typeof document !== "undefined") start();
-else module.exports = { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract };
+else module.exports = { summarize, format, isTestFile, filesInFolder, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract };

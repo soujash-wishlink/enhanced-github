@@ -1,5 +1,5 @@
 const assert = require("node:assert");
-const { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract } = require("./content.js");
+const { summarize, format, isTestFile, filesInFolder, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract } = require("./content.js");
 
 const summary = summarize([
   { linesAdded: 1000, linesDeleted: 200, markedAsViewed: true },
@@ -14,6 +14,8 @@ assert.deepStrictEqual(summary, {
 assert.strictEqual(format(summary).overall.text, "60%");
 assert.strictEqual(format(summary).deleted.text, "200 / 201");
 assert.strictEqual(format(summarize([])).overall.text, "100%");
+const inFolder = ["src/a.js", "src/deep/b.js", "src-old/c.js", "lib/src/d.js"].map((path) => ({ path }));
+assert.deepStrictEqual(filesInFolder(inFolder, "src").map((f) => f.path), ["src/a.js", "src/deep/b.js"]);
 for (const path of [
   "app/tests/factories.py", "app/test_models.py", "app/tests.py", "conftest.py", "src/__tests__/a.js",
   "src/a.test.tsx", "src/a.spec.ts", "src/inspect-test.js", "pkg/a_test.go", "app/src/test/FooTest.kt",

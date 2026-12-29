@@ -16,6 +16,8 @@ Works with GitHub's new pull request layout only.
 
 Rest the mouse on a name to see its inputs and output in a popup.
 
+Tick the box beside a folder in the file tree to mark every file in it **Viewed**, including files in its subfolders. Clear the box to undo. The page reloads after saving.
+
 ## Test
 
 ```bash
