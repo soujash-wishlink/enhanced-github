@@ -19,6 +19,12 @@ EDITORS = {
     "vscode": ("code", "Visual Studio Code.app"),
     "cursor": ("cursor", "Cursor.app"),
 }
+BLOCKED = (
+    "macOS blocks the helper from your files. In System Settings, open Privacy & Security, then Files and Folders, "
+    "and turn on Documents for Enhanced GitHub Helper"
+    if sys.platform == "darwin"
+    else "The helper has no permission to read your repo folder"
+)
 ENV = {
     **os.environ,
     "PATH": os.pathsep.join([os.environ.get("PATH", ""), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]),
@@ -54,9 +60,12 @@ def find_remote(folder, repo):
     return None
 
 
-def clones_below(root, depth):
+def clones_below(root, depth, blocked):
     try:
         entries = [e for e in os.scandir(root) if e.is_dir(follow_symlinks=False)]
+    except PermissionError:
+        blocked.append(root)
+        return
     except OSError:
         return
     if any(e.name == ".git" for e in entries):
@@ -67,7 +76,7 @@ def clones_below(root, depth):
     for entry in entries:
         if entry.name.startswith(".") or entry.name in SKIPPED or (root == HOME and entry.name in SEARCH_LAST):
             continue
-        yield from clones_below(Path(entry.path), depth - 1)
+        yield from clones_below(Path(entry.path), depth - 1, blocked)
 
 
 def find_clone(repo, folder):
@@ -82,11 +91,14 @@ def find_clone(repo, folder):
         if not remote:
             raise HelperError(f"{folder} is not a clone of {repo}", "folder")
         return clone, remote
+    blocked = []
     for root in [HOME, *(HOME / name for name in sorted(SEARCH_LAST))]:
-        found = [(clone, find_remote(clone, repo)) for clone in clones_below(root, SEARCH_DEPTH)]
+        found = [(clone, find_remote(clone, repo)) for clone in clones_below(root, SEARCH_DEPTH, blocked)]
         found = [(clone, remote) for clone, remote in found if remote]
         if found:
             return max(found, key=lambda item: (item[0] / ".git").stat().st_mtime)
+    if any(folder.parent == HOME for folder in blocked):
+        raise HelperError(BLOCKED)
     raise HelperError(f"No clone of {repo} found", "folder")
 
 
@@ -163,6 +175,8 @@ def main():
         reply = handle(json.loads(sys.stdin.buffer.read(size)))
     except HelperError as error:
         reply = {"error": str(error), "code": error.code}
+    except PermissionError:
+        reply = {"error": BLOCKED}
     except subprocess.TimeoutExpired:
         reply = {"error": "This took too long, try again"}
     except Exception as error:

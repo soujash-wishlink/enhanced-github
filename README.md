@@ -22,11 +22,13 @@ Move the mouse over a line and click **↗** at its right end to open that line 
 
 ### Open the PR's code automatically
 
-Run this once in this folder on macOS or Linux, then reload the extension:
+Run this in this folder on macOS or Linux, then reload the extension. Run it again after you update the extension:
 
 ```bash
 python3 helper/install.py
 ```
+
+On a Mac, click **Allow** when **Enhanced GitHub Helper** asks for access to your Documents folder.
 
 **↗** then finds your clone and puts the PR's code in its own folder beside it, such as `my-repo-prs/pr-123`. Your clone's branch and unfinished work stay as they are. VS Code and Cursor open that folder at the line. The other editors open only the file. A PR folder with your own changes is never updated. Delete PR folders when you no longer need them. To remove the helper, run `python3 helper/install.py --remove`.
 
