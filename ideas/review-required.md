@@ -5,7 +5,6 @@ Ideas to try one by one. After trying one, move its line to [accepted](accepted.
 ## Moving around
 
 - **Function name on top:** keep the name of the function you are scrolling through visible.
-- **Next unviewed file:** one key marks the file Viewed and moves to the next unviewed one.
 - **Next open comment:** one key jumps between unresolved comments.
 - **Next change:** one key jumps to the next changed block, skipping unchanged lines.
 - **Keyboard review:** move between files, mark Viewed and comment without the mouse.

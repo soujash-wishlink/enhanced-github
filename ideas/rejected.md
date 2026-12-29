@@ -7,3 +7,4 @@ Tried or considered, and not kept.
 - **Whole method in the preview:** too much to read. Inputs and output are enough.
 - **`+` and `−` signs on the counts:** misleading. The colors are enough.
 - **Find usages:** a list of where the PR uses a name. It mixed in unrelated code with the same name.
+- **Next unviewed file:** one key marked the file Viewed and moved to the next unviewed one. It made it too easy to mark files as reviewed without reviewing them.
