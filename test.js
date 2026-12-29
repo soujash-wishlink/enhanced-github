@@ -1,5 +1,6 @@
 const assert = require("node:assert");
-const { summarize, format, isTestFile, filesInFolder, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract, cleanFolder, editorUrl, newLine } = require("./content.js");
+const { summarize, format, isTestFile, groupByPath, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract, cleanFolder, editorUrl, newLine } = require("./content.js");
+const { markViewed } = require("./page.js");
 
 const summary = summarize([
   { linesAdded: 1000, linesDeleted: 200, markedAsViewed: true },
@@ -14,8 +15,26 @@ assert.deepStrictEqual(summary, {
 assert.strictEqual(format(summary).overall.text, "60%");
 assert.strictEqual(format(summary).deleted.text, "200 / 201");
 assert.strictEqual(format(summarize([])).overall.text, "100%");
-const inFolder = ["src/a.js", "src/deep/b.js", "src-old/c.js", "lib/src/d.js"].map((path) => ({ path }));
-assert.deepStrictEqual(filesInFolder(inFolder, "src").map((f) => f.path), ["src/a.js", "src/deep/b.js"]);
+const groups = groupByPath(["src/a.js", "src/deep/b.js", "src-old/c.js", "lib/src/d.js", "e.js"].map((path) => ({ path })));
+assert.deepStrictEqual(groups.get("src").map((f) => f.path), ["src/a.js", "src/deep/b.js"]);
+assert.deepStrictEqual(groups.get("src/deep/b.js").map((f) => f.path), ["src/deep/b.js"]);
+assert.deepStrictEqual(groups.get("e.js").map((f) => f.path), ["e.js"]);
+assert(!groups.has(""));
+
+let state = { summariesViewedStatus: { "a.js": true, "b.js": false }, summariesViewedCount: 1, collapsedFilesMap: { "a.js": true } };
+const store = { getState: () => state, setState: (patch) => (state = { ...state, ...patch }) };
+let cached = { payload: { user: { viewedFilesCount: 1 }, diffSummaries: [{ path: "a.js", markedAsViewed: true }, { path: "b.js" }] } };
+const queries = {
+  getQueryCache: () => ({ findAll: () => [{ queryKey: ["pr"], state: { data: cached } }, { queryKey: ["x"], state: {} }] }),
+  setQueryData: (key, data) => (cached = data),
+};
+assert(markViewed([undefined, "x", queries, store], ["a.js", "b.js"], true));
+assert.deepStrictEqual(state.summariesViewedStatus, { "a.js": true, "b.js": true });
+assert.strictEqual(state.summariesViewedCount, 2);
+assert.strictEqual(state.collapsedFilesMap["b.js"], true);
+assert.strictEqual(cached.payload.user.viewedFilesCount, 2);
+assert(cached.payload.diffSummaries[1].markedAsViewed);
+assert(!markViewed([undefined, {}], ["a.js"], true));
 for (const path of [
   "app/tests/factories.py", "app/test_models.py", "app/tests.py", "conftest.py", "src/__tests__/a.js",
   "src/a.test.tsx", "src/a.spec.ts", "src/inspect-test.js", "pkg/a_test.go", "app/src/test/FooTest.kt",

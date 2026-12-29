@@ -74,12 +74,16 @@
   color: var(--fgColor-muted, #59636e);
   font-size: 11px;
 }
-.pr-lines-viewed-folder {
-  grid-area: trailingAction;
-  align-self: center;
-  margin: 0 8px;
+/* The box sits in the space added before the icon. */
+.pr-lines-viewed-box {
+  grid-area: content;
+  place-self: center start;
+  width: 13px;
+  height: 13px;
+  margin: 0 0 0 8px;
   cursor: pointer;
 }
+:has(> .pr-lines-viewed-box) > .PRIVATE_TreeView-item-content { padding-left: 29px; }
 #pr-lines-viewed-editor {
   position: fixed;
   z-index: 1;
