@@ -18,6 +18,8 @@ Rest the mouse on a name to see its inputs and output in a popup.
 
 Tick the box beside a folder in the file tree to mark every file in it **Viewed**, including files in its subfolders. Clear the box to undo. The page reloads after saving.
 
+Move the mouse over a line and click **↗** at its right end to open that line in your local editor: VS Code, Cursor, Zed, IntelliJ IDEA or PyCharm. The first click asks for the editor and the folder of the repo on your computer. Shift+click **↗** to change them. Check out the PR branch so that the lines match.
+
 ## Test
 
 ```bash

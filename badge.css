@@ -80,3 +80,41 @@
   margin: 0 8px;
   cursor: pointer;
 }
+#pr-lines-viewed-editor {
+  position: fixed;
+  z-index: 1;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--borderColor-default, #000);
+  border-radius: 6px;
+  background: var(--bgColor-default, #fff);
+  color: var(--fgColor-default, #000);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+#pr-lines-viewed-editor:hover { background: var(--bgColor-muted, #f6f8fa); }
+#pr-lines-viewed-setup {
+  width: min(480px, calc(100vw - 32px));
+  margin: auto;
+  padding: 20px;
+  border: 1px solid var(--borderColor-default, #000);
+  border-radius: 10px;
+  background: var(--overlay-bgColor, #fff);
+  color: var(--fgColor-default, #000);
+}
+#pr-lines-viewed-setup form { display: grid; gap: 14px; }
+#pr-lines-viewed-setup h2 { font-size: 16px; }
+#pr-lines-viewed-setup label { display: grid; gap: 4px; font-weight: 600; }
+#pr-lines-viewed-setup p { margin: 0; color: var(--fgColor-muted, #59636e); font-size: 12px; }
+#pr-lines-viewed-setup div { display: flex; justify-content: flex-end; gap: 8px; }
+#pr-lines-viewed-setup :is(input, select, button) {
+  padding: 6px 10px;
+  border: 1px solid var(--borderColor-default, #000);
+  border-radius: 6px;
+  background: var(--bgColor-default, #fff);
+  color: inherit;
+  font: inherit;
+}
+#pr-lines-viewed-setup button { font-weight: 600; cursor: pointer; }
