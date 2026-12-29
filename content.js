@@ -503,7 +503,7 @@ async function hasNoResults(searchUrl) {
   return search?.result_count === 0 && !search.errors?.length;
 }
 
-function showMessage(text, x, y) {
+function showMessage(text, x, y, duration = 2500) {
   document.getElementById("pr-lines-viewed-message")?.remove();
   const message = document.createElement("div");
   message.id = "pr-lines-viewed-message";
@@ -512,7 +512,8 @@ function showMessage(text, x, y) {
   message.style.left = `${Math.min(x, innerWidth - 340)}px`;
   message.style.top = `${Math.min(y + 14, innerHeight - 50)}px`;
   document.body.append(message);
-  setTimeout(() => message.remove(), 2500);
+  setTimeout(() => message.remove(), duration);
+  return message;
 }
 
 const KEYWORDS = new Set(
@@ -818,15 +819,15 @@ function showEditorButton(event) {
   button.style.top = `${top}px`;
 }
 
-function askEditor(repo, settings) {
+function askEditor(repo, settings, hasHelper, reason) {
   return new Promise((resolve) => {
     const dialog = document.createElement("dialog");
     dialog.id = "pr-lines-viewed-setup";
     dialog.innerHTML = `<form method="dialog">
       <h2>Open in your editor</h2>
       <label>Editor <select name="editor"></select></label>
-      <label><span></span> <input name="folder" required spellcheck="false" autocomplete="off"></label>
-      <p>Run <code>pwd</code> in the repo folder to get its full path. Check out the PR branch so that the lines match.</p>
+      <label><span></span> <input name="folder" spellcheck="false" autocomplete="off"></label>
+      <p></p>
       <div><button value="cancel" formnovalidate>Cancel</button><button value="save">Save and open</button></div>
     </form>`;
     const form = dialog.querySelector("form");
@@ -834,9 +835,14 @@ function askEditor(repo, settings) {
     editor.append(...Object.entries(EDITORS).map(([id, { name }]) => new Option(name, id)));
     editor.value = settings.editor ?? "vscode";
     dialog.querySelector("span").textContent = `Folder of ${repo} on this computer`;
+    dialog.querySelector("p").textContent = hasHelper
+      ? `${reason ? `${reason}. ` : ""}Leave the folder empty to find it automatically.`
+      : "Run pwd in the repo folder to get its full path. Check out the PR branch so that the lines match.";
+    folder.required = !hasHelper;
     folder.value = settings.folders[repo] ?? "";
     folder.placeholder = IS_MAC ? "/Users/you/code/repo" : "/home/you/code/repo";
-    const check = () => folder.setCustomValidity(cleanFolder(folder.value) ? "" : "Enter the full path, not one that starts with ~");
+    const isValid = () => cleanFolder(folder.value) || (hasHelper && !folder.value.trim());
+    const check = () => folder.setCustomValidity(isValid() ? "" : "Enter the full path, not one that starts with ~");
     folder.addEventListener("input", check);
     check();
     // Enter presses the first button in a form, which is Cancel here.
@@ -869,27 +875,54 @@ function skipLeaveWarning(event) {
   if (isOpeningEditor) event.stopImmediatePropagation();
 }
 
-async function openInEditor(cell, { shiftKey, clientX, clientY }) {
+async function openCopy(request, x, y) {
+  const progress = showMessage("Opening the PR's code…", x, y, 300000);
+  const result = await chrome.runtime.sendMessage(request);
+  progress.remove();
+  return result;
+}
+
+async function openInEditor(cell, { shiftKey, clientX: x, clientY: y }) {
   const path = location.pathname;
   const repo = repoKey(path);
   const table = cell.closest("[data-diff-anchor]");
   const rows = [...table.querySelectorAll("tr")].filter((row) => row.querySelector("[data-line-anchor]"));
   const anchors = rows.map((row) => [...row.querySelectorAll("[data-line-anchor]")].map((c) => c.dataset.lineAnchor));
   const line = newLine(anchors, rows.indexOf(cell.closest("tr")));
-  if (!line) return showMessage("This PR deletes the file", clientX, clientY);
+  if (!line) return showMessage("This PR deletes the file", x, y);
   try {
     const { editor, folders = {} } = await chrome.storage.local.get(["editor", "folders"]);
     let choice = { editor, folder: folders[repo] };
-    if (shiftKey || !EDITORS[editor] || !choice.folder) {
-      choice = await askEditor(repo, { editor, folders });
-      if (!choice) return;
-      await chrome.storage.local.set({ editor: choice.editor, folders: { ...folders, [repo]: choice.folder } });
+    const ask = async (hasHelper, reason) => {
+      const answer = await askEditor(repo, { editor: choice.editor, folders }, hasHelper, reason);
+      if (!answer) return false;
+      choice = answer;
+      folders[repo] = answer.folder ?? undefined;
+      await chrome.storage.local.set({ editor: answer.editor, folders });
+      return true;
+    };
+    if (shiftKey || !EDITORS[editor]) {
+      const { ok } = await chrome.runtime.sendMessage({ type: "ping" });
+      if (!(await ask(ok))) return;
     }
-    const { diffSummaries } = await once(path, () => fetchChanges(path));
+    const { diffSummaries, pullRequest } = await once(path, () => fetchChanges(path));
     const file = diffSummaries.find((f) => `diff-${f.pathDigest}` === table.dataset.diffAnchor);
-    followEditorLink(editorUrl(choice.editor, choice.folder, file.path, line));
+    const number = Number(path.split("/")[4]);
+    const request = { repo, number, commit: pullRequest.comparison.headOid, path: file.path, line };
+    let result = await openCopy({ ...request, ...choice }, x, y);
+    while (result.code === "folder") {
+      if (!(await ask(true, result.error))) return;
+      result = await openCopy({ ...request, ...choice }, x, y);
+    }
+    if (result.code === "no-helper") {
+      if (!choice.folder && !(await ask(false))) return;
+      return followEditorLink(editorUrl(choice.editor, choice.folder, file.path, line));
+    }
+    if (result.error) return showMessage(result.error, x, y, 8000);
+    if (!result.opened) followEditorLink(editorUrl(choice.editor, result.folder, file.path, line));
+    if (!result.isCurrent) showMessage("Not updated to the latest PR code, because this folder has your own changes", x, y, 8000);
   } catch {
-    showMessage("Could not open the editor, reload the page", clientX, clientY);
+    showMessage("Could not open the editor, reload the page", x, y);
   }
 }
 

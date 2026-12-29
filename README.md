@@ -18,7 +18,19 @@ Rest the mouse on a name to see its inputs and output in a popup.
 
 Tick the box beside a folder in the file tree to mark every file in it **Viewed**, including files in its subfolders. Clear the box to undo. The page reloads after saving.
 
-Move the mouse over a line and click **↗** at its right end to open that line in your local editor: VS Code, Cursor, Zed, IntelliJ IDEA or PyCharm. The first click asks for the editor and the folder of the repo on your computer. Shift+click **↗** to change them. Check out the PR branch so that the lines match.
+Move the mouse over a line and click **↗** at its right end to open that line in your local editor: VS Code, Cursor, Zed, IntelliJ IDEA or PyCharm. Shift+click **↗** to change the editor or the repo folder.
+
+### Open the PR's code automatically
+
+Run this once in this folder on macOS or Linux, then reload the extension:
+
+```bash
+python3 helper/install.py
+```
+
+**↗** then finds your clone and puts the PR's code in its own folder beside it, such as `my-repo-prs/pr-123`. Your clone's branch and unfinished work stay as they are. VS Code and Cursor open that folder at the line. The other editors open only the file. A PR folder with your own changes is never updated. Delete PR folders when you no longer need them. To remove the helper, run `python3 helper/install.py --remove`.
+
+Without the helper, **↗** opens the file in your own clone, so check out the PR branch first.
 
 ## Test
 
