@@ -547,6 +547,13 @@ async function findDefinition(path, { line, spec, name, owner, isPython, diffAnc
 
 const ownerType = ({ lines, clicked }, { owner, isPython }) => owner && typeOf(lines, clicked, owner, isPython);
 
+function notFoundReason({ spec, owner }, type, definition) {
+  if (spec) return definition === null ? "Not a file in this repo" : "Could not load, try again";
+  if (owner === null) return "Not defined in this repo";
+  const isKnown = type || !owner || OWN_INSTANCE.includes(owner);
+  return isKnown ? "Definition not found" : `Belongs to ${owner}, whose type was not found`;
+}
+
 async function openDefinition(event) {
   hidePreview();
   if (!event.metaKey && !event.ctrlKey) return;
@@ -555,7 +562,7 @@ async function openDefinition(event) {
   event.preventDefault();
   event.stopPropagation();
   const path = location.pathname;
-  const { cell, spec, name, owner } = target;
+  const { cell, spec, name } = target;
   const origin = position(cell);
   const visible = visibleLines(cell);
   const found = findVisible(visible, target);
@@ -569,9 +576,9 @@ async function openDefinition(event) {
   const url = definition?.url ?? definitionSearchUrl(path, type || name || spec);
   const missing = spec ? !definition : definition === null && (await hasNoResults(url).catch(() => false));
   clearTimeout(reserveTab);
-  let reason = owner === null ? "Not defined in this repo" : "Definition not found";
-  if (spec) reason = definition === null ? "Not a file in this repo" : "Could not load, try again";
-  if (missing) showMessage(`${spec ?? name}: ${reason}`, event.clientX, event.clientY);
+  if (missing) {
+    showMessage(`${spec ?? name}: ${notFoundReason(target, type, definition)}`, event.clientX, event.clientY);
+  }
   if (shown || missing) return tab?.close();
   if (tab) tab.location.href = url;
   else window.open(url, "_blank");
@@ -840,4 +847,4 @@ function start() {
 }
 
 if (typeof document !== "undefined") start();
-else module.exports = { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract };
+else module.exports = { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract, notFoundReason };

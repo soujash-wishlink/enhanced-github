@@ -1,5 +1,5 @@
 const assert = require("node:assert");
-const { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract } = require("./content.js");
+const { summarize, format, isTestFile, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract, notFoundReason } = require("./content.js");
 
 const summary = summarize([
   { linesAdded: 1000, linesDeleted: 200, markedAsViewed: true },
@@ -168,4 +168,14 @@ const contracts = [
   ],
 ];
 for (const [code, expected] of contracts) assert.strictEqual(contract(code.split("\n"), 0), expected);
+for (const [target, type, definition, reason] of [
+  [{ owner: "member" }, null, null, "Belongs to member, whose type was not found"],
+  [{ owner: "member" }, "Member", null, "Definition not found"],
+  [{ owner: "this" }, null, null, "Definition not found"],
+  [{ owner: "" }, "", null, "Definition not found"],
+  [{ owner: null }, null, null, "Not defined in this repo"],
+  [{ owner: null, spec: "./a" }, null, null, "Not a file in this repo"],
+  [{ owner: null, spec: "./a" }, null, undefined, "Could not load, try again"],
+])
+  assert.strictEqual(notFoundReason(target, type, definition), reason);
 console.log("ok");
