@@ -18,10 +18,27 @@ Rest the mouse on a name to see its inputs and output in a popup.
 
 Tick the box beside a folder in the file tree to mark every file in it **Viewed**, including files in its subfolders. Clear the box to undo. The page reloads after saving.
 
+Move the mouse over a line and click **↗** at its right end to open that line in your local editor: VS Code, Cursor, Zed, IntelliJ IDEA or PyCharm. Shift+click **↗** to change the editor or the repo folder.
+
+### Open the PR's code automatically
+
+Run this in this folder on macOS or Linux, then reload the extension. Run it again after you update the extension:
+
+```bash
+python3 helper/install.py
+```
+
+On a Mac, click **Allow** when **Enhanced GitHub Helper** asks for access to your Documents folder.
+
+**↗** then finds your clone and puts the PR's code in its own folder, such as `Documents/enhanced-github/owner/my-repo/pr-123`. Your clone's branch and unfinished work stay as they are. VS Code and Cursor open that folder at the line. The other editors open only the file. A PR folder with your own changes is never updated. Each click also deletes PR folders that you did not open from GitHub for 7 days, with their `node_modules`. It keeps a folder that has your changes, new files or commits. To remove the helper, run `python3 helper/install.py --remove`.
+
+Without the helper, **↗** opens the file in your own clone, so check out the PR branch first.
+
 ## Test
 
 ```bash
 node test.js
+python3 helper/test_open_pr.py
 ```
 
 ## Ideas

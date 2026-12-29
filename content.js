@@ -503,7 +503,7 @@ async function hasNoResults(searchUrl) {
   return search?.result_count === 0 && !search.errors?.length;
 }
 
-function showMessage(text, x, y) {
+function showMessage(text, x, y, duration = 2500) {
   document.getElementById("pr-lines-viewed-message")?.remove();
   const message = document.createElement("div");
   message.id = "pr-lines-viewed-message";
@@ -512,7 +512,8 @@ function showMessage(text, x, y) {
   message.style.left = `${Math.min(x, innerWidth - 340)}px`;
   message.style.top = `${Math.min(y + 14, innerHeight - 50)}px`;
   document.body.append(message);
-  setTimeout(() => message.remove(), 2500);
+  setTimeout(() => message.remove(), duration);
+  return message;
 }
 
 const KEYWORDS = new Set(
@@ -761,12 +762,181 @@ function onHover(event) {
   }, HOVER_DELAY);
 }
 
+const EDITORS = {
+  vscode: { name: "VS Code", url: (file, line) => `vscode://file/${file}:${line}` },
+  cursor: { name: "Cursor", url: (file, line) => `cursor://file/${file}:${line}` },
+  zed: { name: "Zed", url: (file, line) => `zed://file/${file}:${line}` },
+  idea: { name: "IntelliJ IDEA", url: (file, line) => `idea://open?file=/${file}&line=${line}` },
+  pycharm: { name: "PyCharm", url: (file, line) => `pycharm://open?file=/${file}&line=${line}` },
+};
+
+function cleanFolder(text) {
+  const folder = text.trim().replace(/^(["'])(.*)\1$/, "$2").replaceAll("\\", "/").replace(/\/+$/, "");
+  return /^(?:\/|[A-Za-z]:\/)./.test(folder) ? folder : null;
+}
+
+function editorUrl(editor, folder, filePath, line) {
+  const parts = `${folder}/${filePath}`.split("/").filter(Boolean);
+  const encoded = parts.map((part, i) => (i === 0 && /^[A-Za-z]:$/.test(part) ? part : encodeURIComponent(part)));
+  return EDITORS[editor].url(encoded.join("/"), line);
+}
+
+// Lines on the old side have no number in the new file, so use the place where they were.
+function newLine(rows, clicked) {
+  const right = (row) => Number(row.map((anchor) => anchor.match(/R(\d+)$/)?.[1]).find(Boolean) ?? 0);
+  if (!rows.some(right)) return null;
+  if (right(rows[clicked])) return right(rows[clicked]);
+  const before = rows.slice(0, clicked).findLast(right);
+  return before ? right(before) + 1 : 1;
+}
+
+const repoKey = (path) => path.split("/").slice(1, 3).join("/").toLowerCase();
+
+let editorTarget = null;
+
+function hideEditorButton() {
+  editorTarget = null;
+  document.getElementById("pr-lines-viewed-editor")?.remove();
+}
+
+function showEditorButton(event) {
+  if (event.target.closest?.("#pr-lines-viewed-editor")) return;
+  const cell = event.buttons ? null : event.target.closest?.("[data-diff-anchor] [data-line-anchor]");
+  if (!cell || !PR_CHANGES.test(location.pathname)) return hideEditorButton();
+  if (cell === editorTarget) return;
+  hideEditorButton();
+  editorTarget = cell;
+  const button = document.createElement("button");
+  button.id = "pr-lines-viewed-editor";
+  button.type = "button";
+  button.textContent = "↗";
+  button.title = "Open this line in your editor\nShift+click to change the editor or folder";
+  button.ariaLabel = "Open this line in your editor";
+  button.addEventListener("click", (click) => openInEditor(cell, click));
+  document.body.append(button);
+  const { right, top } = cell.getBoundingClientRect();
+  button.style.left = `${Math.min(right, innerWidth) - button.offsetWidth - 2}px`;
+  button.style.top = `${top}px`;
+}
+
+function askEditor(repo, settings, hasHelper, reason) {
+  return new Promise((resolve) => {
+    const dialog = document.createElement("dialog");
+    dialog.id = "pr-lines-viewed-setup";
+    dialog.innerHTML = `<form method="dialog">
+      <h2>Open in your editor</h2>
+      <label>Editor <select name="editor"></select></label>
+      <label><span></span> <input name="folder" spellcheck="false" autocomplete="off"></label>
+      <p></p>
+      <div><button value="cancel" formnovalidate>Cancel</button><button value="save">Save and open</button></div>
+    </form>`;
+    const form = dialog.querySelector("form");
+    const { editor, folder } = form.elements;
+    editor.append(...Object.entries(EDITORS).map(([id, { name }]) => new Option(name, id)));
+    editor.value = settings.editor ?? "vscode";
+    dialog.querySelector("span").textContent = `Folder of ${repo} on this computer`;
+    dialog.querySelector("p").textContent = hasHelper
+      ? `${reason ? `${reason}. ` : ""}Leave the folder empty to find it automatically.`
+      : "Run pwd in the repo folder to get its full path. Check out the PR branch so that the lines match.";
+    folder.required = !hasHelper;
+    folder.value = settings.folders[repo] ?? "";
+    folder.placeholder = IS_MAC ? "/Users/you/code/repo" : "/home/you/code/repo";
+    const isValid = () => cleanFolder(folder.value) || (hasHelper && !folder.value.trim());
+    const check = () => folder.setCustomValidity(isValid() ? "" : "Enter the full path, not one that starts with ~");
+    folder.addEventListener("input", check);
+    check();
+    // Enter presses the first button in a form, which is Cancel here.
+    folder.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      form.requestSubmit(form.querySelector("[value=save]"));
+    });
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      const isSaved = dialog.returnValue === "save";
+      resolve(isSaved ? { editor: editor.value, folder: cleanFolder(folder.value) } : null);
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+    folder.focus();
+  });
+}
+
+let isOpeningEditor = false;
+
+function followEditorLink(url) {
+  isOpeningEditor = true;
+  location.href = url;
+  isOpeningEditor = false;
+}
+
+// An editor link keeps the page open, so GitHub must not warn about losing an unsent comment.
+function skipLeaveWarning(event) {
+  if (isOpeningEditor) event.stopImmediatePropagation();
+}
+
+async function openCopy(request, x, y) {
+  const progress = showMessage("Opening the PR's code…", x, y, 300000);
+  const result = await chrome.runtime.sendMessage(request);
+  progress.remove();
+  return result;
+}
+
+async function openInEditor(cell, { shiftKey, clientX: x, clientY: y }) {
+  const path = location.pathname;
+  const repo = repoKey(path);
+  const table = cell.closest("[data-diff-anchor]");
+  const rows = [...table.querySelectorAll("tr")].filter((row) => row.querySelector("[data-line-anchor]"));
+  const anchors = rows.map((row) => [...row.querySelectorAll("[data-line-anchor]")].map((c) => c.dataset.lineAnchor));
+  const line = newLine(anchors, rows.indexOf(cell.closest("tr")));
+  if (!line) return showMessage("This PR deletes the file", x, y);
+  try {
+    const { editor, folders = {} } = await chrome.storage.local.get(["editor", "folders"]);
+    let choice = { editor, folder: folders[repo] };
+    const ask = async (hasHelper, reason) => {
+      const answer = await askEditor(repo, { editor: choice.editor, folders }, hasHelper, reason);
+      if (!answer) return false;
+      choice = answer;
+      folders[repo] = answer.folder ?? undefined;
+      await chrome.storage.local.set({ editor: answer.editor, folders });
+      return true;
+    };
+    if (shiftKey || !EDITORS[editor]) {
+      const { ok } = await chrome.runtime.sendMessage({ type: "ping" });
+      if (!(await ask(ok))) return;
+    }
+    const { diffSummaries, pullRequest } = await once(path, () => fetchChanges(path));
+    const file = diffSummaries.find((f) => `diff-${f.pathDigest}` === table.dataset.diffAnchor);
+    const number = Number(path.split("/")[4]);
+    const request = { repo, number, commit: pullRequest.comparison.headOid, path: file.path, line };
+    let result = await openCopy({ ...request, ...choice }, x, y);
+    while (result.code === "folder") {
+      if (!(await ask(true, result.error))) return;
+      result = await openCopy({ ...request, ...choice }, x, y);
+    }
+    if (result.code === "no-helper") {
+      if (!choice.folder && !(await ask(false))) return;
+      return followEditorLink(editorUrl(choice.editor, choice.folder, file.path, line));
+    }
+    if (result.error) return showMessage(result.error, x, y, 8000);
+    if (!result.opened) followEditorLink(editorUrl(choice.editor, result.folder, file.path, line));
+    chrome.runtime.sendMessage({ type: "clean" });
+    if (!result.isCurrent) showMessage("Not updated to the latest PR code, because this folder has your own changes", x, y, 8000);
+  } catch {
+    showMessage("Could not open the editor, reload the page", x, y);
+  }
+}
+
 function start() {
   document.addEventListener("click", openDefinition, true);
   document.addEventListener("keydown", onJumpShortcut, true);
   document.addEventListener("mousemove", onHover, true);
+  document.addEventListener("mousemove", showEditorButton, true);
   document.addEventListener("mousedown", hidePreview, true);
   document.documentElement.addEventListener("mouseleave", hidePreview);
+  document.documentElement.addEventListener("mouseleave", hideEditorButton);
+  window.addEventListener("scroll", hideEditorButton, true);
+  window.addEventListener("beforeunload", skipLeaveWarning, true);
   for (const type of ["scroll", "blur"]) window.addEventListener(type, hidePreview, true);
   const badge = document.createElement("span");
   badge.id = "pr-lines-viewed-count";
@@ -884,4 +1054,4 @@ function start() {
 }
 
 if (typeof document !== "undefined") start();
-else module.exports = { summarize, format, isTestFile, filesInFolder, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract };
+else module.exports = { summarize, format, isTestFile, filesInFolder, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract, cleanFolder, editorUrl, newLine };

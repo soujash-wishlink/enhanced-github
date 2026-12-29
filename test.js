@@ -1,5 +1,5 @@
 const assert = require("node:assert");
-const { summarize, format, isTestFile, filesInFolder, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract } = require("./content.js");
+const { summarize, format, isTestFile, filesInFolder, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract, cleanFolder, editorUrl, newLine } = require("./content.js");
 
 const summary = summarize([
   { linesAdded: 1000, linesDeleted: 200, markedAsViewed: true },
@@ -170,4 +170,16 @@ const contracts = [
   ],
 ];
 for (const [code, expected] of contracts) assert.strictEqual(contract(code.split("\n"), 0), expected);
+for (const [text, folder] of [
+  [" /Users/me/app/ ", "/Users/me/app"], ["'/Users/me/my app'", "/Users/me/my app"], ["C:\\code\\app", "C:/code/app"],
+  ["~/app", null], ["code/app", null], ["/", null], ["", null],
+])
+  assert.strictEqual(cleanFolder(text), folder, text);
+assert.strictEqual(editorUrl("vscode", "/Users/me/my app", "src/[id]/a#b.ts", 7), "vscode://file/Users/me/my%20app/src/%5Bid%5D/a%23b.ts:7");
+assert.strictEqual(editorUrl("cursor", "C:/code", "a.ts", 1), "cursor://file/C:/code/a.ts:1");
+assert.strictEqual(editorUrl("pycharm", "/code", "a&b.py", 3), "pycharm://open?file=/code/a%26b.py&line=3");
+const split = [["L5", "R5"], ["R6"], ["L6", "R7"], ["L90", "R91"], ["L91"], ["L92"]].map((row) => row.map((a) => `diff-1${a}`));
+assert.deepStrictEqual(split.map((_, i) => newLine(split, i)), [5, 6, 7, 91, 92, 92]);
+assert.strictEqual(newLine([["diff-1L1"], ["diff-1R1"]], 0), 1);
+assert.strictEqual(newLine([["diff-1L1"]], 0), null);
 console.log("ok");
