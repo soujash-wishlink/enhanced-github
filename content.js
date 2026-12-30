@@ -483,7 +483,8 @@ function textBefore(cell, caret) {
 }
 
 function ownerOf(text) {
-  const match = text.match(/([\p{L}\p{N}_$.]*)[?!]?\.\s*[\p{L}\p{N}_$]*$/u);
+  // The dots of a spread, such as ...props, do not follow an owner.
+  const match = text.replaceAll("...", " ").match(/([\p{L}\p{N}_$.]*)[?!]?\.\s*[\p{L}\p{N}_$]*$/u);
   return match && match[1];
 }
 
@@ -621,6 +622,9 @@ function snippet(lines, start) {
 
 function signature(lines, start) {
   const text = lines.slice(start, start + 40).join("\n");
+  // In Python, // divides. In JavaScript, # starts a private name.
+  const isPython = /^\s*(?:async\s+)?(?:def|class)\b[^{]*$/.test(lines[start]);
+  const comment = isPython ? /#.*/y : /\/\/.*|\/\*[^]*?\*\/|#\s.*/y;
   const continues = CLASS_HEADER.test(lines[start]) ? /[=|&,]\s*$/ : /[=|&]\s*$/;
   const isArrow = /^\s*(?:export\s+|default\s+)*(?:const|let|var)\b/.test(text);
   let depth = 0;
@@ -628,7 +632,10 @@ function signature(lines, start) {
   let end = 0;
   for (; end < text.length; end++) {
     const char = text[end];
-    if (quote) {
+    comment.lastIndex = end;
+    const skipped = quote ? null : text.match(comment)?.[0];
+    if (skipped) end += skipped.length - 1;
+    else if (quote) {
       if (char === quote) quote = null;
     } else if (/["'`]/.test(char)) quote = char;
     else if (/[)\]}]/.test(char)) {
@@ -1176,4 +1183,4 @@ function start() {
 }
 
 if (typeof document !== "undefined") start();
-else module.exports = { summarize, format, isTestFile, isMigrationFile, groupByPath, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract, cleanFolder, editorUrl, newLine };
+else module.exports = { summarize, format, isTestFile, isMigrationFile, groupByPath, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract, cleanFolder, editorUrl, newLine, ownerOf };

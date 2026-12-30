@@ -1,5 +1,5 @@
 const assert = require("node:assert");
-const { summarize, format, isTestFile, isMigrationFile, groupByPath, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract, cleanFolder, editorUrl, newLine } = require("./content.js");
+const { summarize, format, isTestFile, isMigrationFile, groupByPath, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract, cleanFolder, editorUrl, newLine, ownerOf } = require("./content.js");
 const { markViewed } = require("./page.js");
 
 const summary = summarize([
@@ -150,6 +150,11 @@ const symbols = ["Other", "Other.read", "Port", "Port.read"].map((fully_qualifie
 assert.strictEqual(findSymbol(symbols, "read", "Port"), symbols[3]);
 assert.strictEqual(findSymbol(symbols, "missing", "Port"), symbols[2]);
 assert.strictEqual(findSymbol(symbols, "read", null), symbols[1]);
+for (const [text, owner] of [
+  ["return pro", null], ["user.na", "user"], ["return this.storage.re", "this.storage"], ["go().na", ""],
+  ["return <A {...pro", null], ["go(...", null], ["[...this.ro", "this"], ["{ ...user.na", "user"],
+])
+  assert.strictEqual(ownerOf(text), owner, text);
 const importLine = "import type { Port } from '@/feature/ports/storage-port';";
 assert.strictEqual(importAt(importLine, 45, false), "@/feature/ports/storage-port");
 assert.strictEqual(importAt(importLine, 15, false), null);
@@ -197,6 +202,11 @@ const contracts = [
     "export class A {\n  private x: X;\n  constructor(private readonly s: S) {}\n\n  go(a: A): B {\n    if (a) {}\n  }\n  private no() {}\n}\ny",
     "class A\n  constructor(private readonly s: S)\n  go(a: A): B",
   ],
+  ["const A = ({\n  a,\n  // the user's own\n  b = '',\n}) => {\n  const c = 1;", "const A = ({\n  a,\n  // the user's own\n  b = '',\n})"],
+  ["def go(\n    a,  # the user's id (old\n    b: int = 4 // 2,\n) -> bool:\n    c = 1", "def go(\n    a,  # the user's id (old\n    b: int = 4 // 2,\n) -> bool"],
+  ["function go(a /* it's a\n user's */, b = 'http://x') {\n  c();", "function go(a /* it's a\n user's */, b = 'http://x')"],
+  ["class A:\n    n: int = 1  # it's\n    def go(self) -> B:\n        pass", "class A\n  n: int = 1  # it's\n  def go() -> B"],
+  ["  #size: number;\n  b: B;", "#size: number"],
   [
     "class A:\n    n: int = 1\n    def __init__(self, u: U):\n        self.u = u\n    def _no(self):\n        pass\n    def go(self) -> B:\n        pass",
     "class A\n  n: int = 1\n  def __init__(u: U)\n  def go() -> B",
