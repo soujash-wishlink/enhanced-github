@@ -13,11 +13,13 @@ const PARALLEL_SAVES = 5;
 const PARALLEL_LOOKUPS = 10;
 const PREVIEW_LINES = 20;
 const HOVER_DELAY = 500;
+const CODE = "\\.([cm]?[jt]sx?|py|rb|go|rs|java|kt|swift|cs|php|dart|scala|exs?|vue|svelte)(\\.snap)?$";
 const TEST_FILE = new RegExp(
   [
-    "(^|/)(tests?|__tests__|__snapshots__|specs?|e2e|androidTest)/",
+    "(^|/)(tests?|__tests__|__snapshots__|e2e|androidTest)/",
+    `(^|/)specs?/.*${CODE}`,
     "(^|/)(test_[^/]*|tests|conftest)\\.py$",
-    "[._-](test|spec)s?\\.[^/]+$",
+    `[._-](test|spec)s?${CODE}`,
     "Tests?\\.(java|kt|swift)$",
   ].join("|"),
 );
@@ -1058,6 +1060,14 @@ function start() {
     if (!isShown && isSamePage && !unsaved) location.reload();
   }
 
+  // Asks page.js which files of a folder the tree shows. Returns null if GitHub's page has changed too much.
+  function findShown(item) {
+    item.dispatchEvent(new CustomEvent("pr-lines-viewed-shown", { bubbles: true }));
+    const paths = JSON.parse(item.dataset.prLinesViewedShown ?? "null");
+    delete item.dataset.prLinesViewedShown;
+    return paths && new Set(paths);
+  }
+
   function createViewedBox(item) {
     const box = document.createElement("input");
     box.type = "checkbox";
@@ -1066,8 +1076,13 @@ function start() {
     for (const type of ["click", "keydown"]) box.addEventListener(type, (event) => event.stopPropagation());
     box.addEventListener("change", () => {
       const viewed = box.checked;
-      const changed = loaded.groups.get(item.id).filter((f) => f.markedAsViewed !== viewed);
-      setViewed(changed, viewed);
+      const files = loaded.groups.get(item.id);
+      // A filter can hide some of the folder's files, and those must stay as they are.
+      const shown = item.hasAttribute("aria-expanded") ? findShown(item) : new Set([item.id]);
+      if (shown) return setViewed(files.filter((f) => f.markedAsViewed !== viewed && shown.has(f.path)), viewed);
+      renderViewedBoxes();
+      const { right, top } = box.getBoundingClientRect();
+      showMessage("Could not read this folder, tick its files one by one", right, top, 5000);
     });
     return box;
   }

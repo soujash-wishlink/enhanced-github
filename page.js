@@ -30,10 +30,26 @@ function contextsAbove(element) {
   return contexts;
 }
 
+// Lists the files in a folder of GitHub's file tree. Files that a filter hides are not in the tree's data.
+function shownPaths(element, folder) {
+  const root = element?.props?.directory;
+  if (!root) return [element?.props?.children].flat().map((child) => child && shownPaths(child, folder)).find(Boolean) ?? null;
+  const find = (directory) =>
+    directory.path === folder ? directory : directory.directories.map(find).find(Boolean);
+  const list = ({ files, directories }) => [...files.map((file) => file.filePath), ...directories.flatMap(list)];
+  const found = find(root);
+  return found ? list(found) : null;
+}
+
 if (typeof document !== "undefined") {
+  document.addEventListener("pr-lines-viewed-shown", (event) => {
+    const tree = event.target.closest('[role="tree"]');
+    const props = Object.keys(tree).find((name) => name.startsWith("__reactProps$"));
+    event.target.dataset.prLinesViewedShown = JSON.stringify(shownPaths({ props: tree[props] }, event.target.id));
+  });
   document.addEventListener("pr-lines-viewed-set", (event) => {
     const { paths, viewed } = JSON.parse(event.detail);
     // Tells content.js that the page is up to date, so it does not need to reload.
     if (markViewed(contextsAbove(event.target.parentElement), paths, viewed)) event.preventDefault();
   });
-} else module.exports = { markViewed };
+} else module.exports = { markViewed, shownPaths };
