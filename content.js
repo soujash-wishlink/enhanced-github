@@ -24,6 +24,10 @@ const TEST_FILE = new RegExp(
 
 const isTestFile = (path) => TEST_FILE.test(path);
 
+const MIGRATION_FILE = /(^|\/)migrations\/(.+\/)?(?!__init__\.py$)[^/]+\.(py|sql|[jt]s)$/;
+
+const isMigrationFile = (path) => MIGRATION_FILE.test(path);
+
 // Maps each file path to its file, and each folder path to every file under it.
 function groupByPath(files) {
   const groups = new Map();
@@ -1061,12 +1065,34 @@ function start() {
     return box;
   }
 
+  function createMigrationWarning() {
+    const warning = document.createElement("span");
+    warning.className = "pr-lines-viewed-warning";
+    warning.textContent = "\u26A0\uFE0E";
+    warning.title = "Migration file: it changes the database, so review it with extra care";
+    warning.role = "img";
+    warning.ariaLabel = warning.title;
+    return warning;
+  }
+
+  function renderHeaderWarnings() {
+    for (const file of loaded.files.filter((f) => isMigrationFile(f.path))) {
+      const title = document.getElementById(`diff-${file.pathDigest}`)?.querySelector("h3")?.parentElement;
+      if (title && !title.querySelector(".pr-lines-viewed-warning")) title.append(createMigrationWarning());
+    }
+  }
+
   function renderViewedBoxes() {
     for (const item of document.querySelectorAll('[role="tree"][aria-label="File Tree"] [role="treeitem"]')) {
       const files = loaded.groups.get(item.id);
       const row = item.firstElementChild;
       let box = row.querySelector(".pr-lines-viewed-box");
       let count = row.querySelector(".pr-lines-viewed-progress");
+      const isFolder = item.hasAttribute("aria-expanded");
+      const warning = row.querySelector(".pr-lines-viewed-warning");
+      const isMigration = Boolean(files) && !isFolder && isMigrationFile(item.id);
+      if (!isMigration) warning?.remove();
+      else if (!warning) row.append(createMigrationWarning());
       if (!files) {
         box?.remove();
         count?.remove();
@@ -1074,7 +1100,6 @@ function start() {
       }
       if (!box) row.append((box = createViewedBox(item)));
       const viewed = files.filter((f) => f.markedAsViewed).length;
-      const isFolder = item.hasAttribute("aria-expanded");
       box.checked = viewed === files.length;
       box.disabled = box.indeterminate = viewed > 0 && !box.checked;
       box.title = isFolder ? `${viewed} of ${files.length} files viewed in ${item.id}` : viewed ? "Viewed" : "Not viewed";
@@ -1140,6 +1165,7 @@ function start() {
     if (counter.element.previousElementSibling !== badge) counter.element.before(badge);
     if (loaded?.path === path) {
       renderViewedBoxes();
+      renderHeaderWarnings();
       if (unsaved) return;
     }
     const key = `${path}#${counter.viewedFiles}`;
@@ -1150,4 +1176,4 @@ function start() {
 }
 
 if (typeof document !== "undefined") start();
-else module.exports = { summarize, format, isTestFile, groupByPath, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract, cleanFolder, editorUrl, newLine };
+else module.exports = { summarize, format, isTestFile, isMigrationFile, groupByPath, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract, cleanFolder, editorUrl, newLine };

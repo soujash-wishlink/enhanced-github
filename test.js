@@ -1,5 +1,5 @@
 const assert = require("node:assert");
-const { summarize, format, isTestFile, groupByPath, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract, cleanFolder, editorUrl, newLine } = require("./content.js");
+const { summarize, format, isTestFile, isMigrationFile, groupByPath, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract, cleanFolder, editorUrl, newLine } = require("./content.js");
 const { markViewed } = require("./page.js");
 
 const summary = summarize([
@@ -41,6 +41,12 @@ for (const path of [
 ]) assert(isTestFile(path), path);
 for (const path of ["app/latest.py", "contest/views.py", "src/testimonials.tsx", "app/models.py"])
   assert(!isTestFile(path), path);
+for (const path of ["atg/migrations/0768_features.py", "migrations/0001_initial.py", "prisma/migrations/20260101_init/migration.sql"])
+  assert(isMigrationFile(path), path);
+for (const path of [
+  "atg/migrations/__init__.py", "atg/migrations/Brand Tagging.csv", "app/management/commands/migrate.py",
+  "userapp/migration_utility/tracker.py", "app/tests/test_migration_creates_tables.py", "atg/migrations",
+]) assert(!isMigrationFile(path), path);
 assert.strictEqual(wordAt("await user.save_all(x)", 13), "save_all");
 assert.strictEqual(wordAt("a + 42", 5), null);
 assert.strictEqual(

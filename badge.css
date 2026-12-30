@@ -105,6 +105,16 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
+.pr-lines-viewed-warning {
+  grid-area: trailingAction;
+  align-self: center;
+  margin-right: 8px;
+  color: var(--fgColor-attention, #9a6700);
+  font-size: 14px;
+  line-height: 1;
+  cursor: help;
+}
+h3 ~ .pr-lines-viewed-warning { flex-shrink: 0; margin-left: 8px; }
 #pr-lines-viewed-editor {
   position: fixed;
   z-index: 1;

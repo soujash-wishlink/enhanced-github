@@ -10,3 +10,4 @@ Tried, useful and kept.
 - **Accurate method jumps:** `this.storage.read()` opens `read` of the right class.
 - **Hover preview:** rest the mouse on a name to see its inputs and output.
 - **Sidebar counts:** open PR counts beside the pull request links in GitHub's sidebar, such as **Authored by me**.
+- **Migration warning:** a ⚠ on migration files, in the file tree and above their code.

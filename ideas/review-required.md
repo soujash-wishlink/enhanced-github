@@ -45,7 +45,7 @@ Ideas to try one by one. After trying one, move its line to [accepted](accepted.
 - **Large functions:** mark functions that became very long in this PR.
 - **Repeated code:** mark added blocks that appear more than once in the PR.
 - **Team rules:** mark added lines that break rules your team writes down.
-- **Risky files:** mark files such as migrations, payments and login so they get more care.
+- **Risky files:** mark payments and login files so they get more care, as migrations already are.
 
 ## Tracking progress
 
