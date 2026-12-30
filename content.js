@@ -1,8 +1,8 @@
 const PR_CHANGES = /^\/[^/]+\/[^/]+\/pull\/\d+\/(files|changes)/;
-const PR_LIST = /^\/[^/]+\/[^/]+\/pulls\/?$/;
-const PR_FILTERS = {
-  "Waiting Review From Me": "review-requested:@me",
-  "My Opened PRs": "author:@me",
+const PR_LIST = /^(\/[^/]+\/[^/]+\/pulls)(?:\/|$)/;
+const SIDEBAR_FILTERS = {
+  "Authored by me": "author:@me",
+  "Review requests": "review-requested:@me",
 };
 const VIEWED_LABEL = /^([\d,]+) of [\d,]+ files? viewed$/;
 const MAX_ATTEMPTS = 6;
@@ -951,52 +951,38 @@ async function fetchOpenCount(url) {
   return Object.values(await fetchPayload(url)).find((route) => route?.openCount !== undefined).openCount;
 }
 
-function createPrFilter([label, filter]) {
-  const url = `${location.pathname}?${new URLSearchParams({ q: `is:pr state:open ${filter}` })}`;
-  const isActive = new URLSearchParams(location.search).get("q")?.split(/\s+/).includes(filter);
-  const savedCount = `pr-lines-viewed-count:${url}`;
-  const link = document.createElement("a");
-  const number = document.createElement("span");
-  link.role = "link";
-  link.append(label, number);
-  if (isActive) link.ariaCurrent = "true";
-  const show = (count) => {
-    number.textContent = count === null ? "–" : Number(count).toLocaleString();
-    const isDisabled = count !== null && Number(count) === 0 && !isActive;
-    link.ariaDisabled = isDisabled ? "true" : null;
-    if (isDisabled) link.removeAttribute("href");
-    else link.href = isActive ? location.pathname : url;
-  };
-  // The last count stays visible while the new one loads, so the buttons keep their size.
-  show(sessionStorage.getItem(savedCount));
-  fetchOpenCount(url).then(
-    (count) => {
-      sessionStorage.setItem(savedCount, count);
-      show(count);
-    },
-    () => {},
-  );
-  return link;
+function findLinkTexts(label) {
+  const found = document.evaluate(`//a//text()[normalize-space()="${label}"]`, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE);
+  return Array.from({ length: found.snapshotLength }, (_, i) => found.snapshotItem(i));
 }
 
-function renderPrFilters() {
-  const existing = document.getElementById("pr-lines-viewed-filters");
-  const compareUrl = location.pathname.replace(/pulls\/?$/, "compare");
-  const newPullRequest = PR_LIST.test(location.pathname)
-    ? document.querySelector(`a[data-variant="primary"][href="${compareUrl}"]`)
-    : null;
-  if (!newPullRequest) return existing?.remove();
-  if (existing?.dataset.url === location.href) {
-    if (existing.nextElementSibling !== newPullRequest) newPullRequest.before(existing);
-    return;
+let countedUrl = null;
+
+function renderSidebarCounts() {
+  const list = location.pathname.match(PR_LIST)?.[1];
+  const isNewPage = location.href !== countedUrl;
+  countedUrl = location.href;
+  if (!list) return document.querySelectorAll(".pr-lines-viewed-sidebar-count").forEach((el) => el.remove());
+  for (const [label, filter] of Object.entries(SIDEBAR_FILTERS)) {
+    const url = `${list}?${new URLSearchParams({ q: `is:pr state:open ${filter}` })}`;
+    const savedCount = `pr-lines-viewed-count:${url}`;
+    if (isNewPage) fetchOpenCount(url).then((count) => sessionStorage.setItem(savedCount, count), () => {});
+    const count = sessionStorage.getItem(savedCount);
+    for (const text of findLinkTexts(label)) {
+      let number = text.parentElement.querySelector(".pr-lines-viewed-sidebar-count");
+      if (count === null) {
+        number?.remove();
+        continue;
+      }
+      if (!number) {
+        number = document.createElement("span");
+        number.className = "pr-lines-viewed-sidebar-count";
+        text.after(number);
+      }
+      const shown = Number(count).toLocaleString();
+      if (number.textContent !== shown) number.textContent = shown;
+    }
   }
-  const bar = document.createElement("nav");
-  bar.id = "pr-lines-viewed-filters";
-  bar.ariaLabel = "Pull request filters";
-  bar.dataset.url = location.href;
-  bar.append(...Object.entries(PR_FILTERS).map(createPrFilter));
-  existing?.remove();
-  newPullRequest.before(bar);
 }
 
 function start() {
@@ -1134,7 +1120,7 @@ function start() {
   }
 
   setInterval(() => {
-    renderPrFilters();
+    renderSidebarCounts();
     const path = location.pathname;
     const counter = PR_CHANGES.test(path) ? findCounter() : null;
     if (!counter) {

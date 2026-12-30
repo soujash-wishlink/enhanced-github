@@ -9,4 +9,4 @@ Tried, useful and kept.
 - **Back and forward:** a Back button, `Ctrl`+`-` and `Ctrl`+`Shift`+`-` after a jump.
 - **Accurate method jumps:** `this.storage.read()` opens `read` of the right class.
 - **Hover preview:** rest the mouse on a name to see its inputs and output.
-- **Pull request filters:** **Waiting Review From Me** and **My Opened PRs** buttons on the pull requests page, each with its open count.
+- **Sidebar counts:** open PR counts beside **Authored by me** and **Review requests** on the pull requests page.

@@ -143,40 +143,16 @@
   font: inherit;
 }
 #pr-lines-viewed-setup button { font-weight: 600; cursor: pointer; }
-#pr-lines-viewed-filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-#pr-lines-viewed-filters a {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--button-default-borderColor-rest, #d1d9e0);
-  border-radius: 6px;
-  background: var(--button-default-bgColor-rest, #f6f8fa);
-  color: var(--fgColor-default, #1f2328);
-  font-size: 14px;
-  font-weight: 500;
-  white-space: nowrap;
-  text-decoration: none;
-}
-#pr-lines-viewed-filters a[href]:hover { filter: brightness(0.95); }
-#pr-lines-viewed-filters a[aria-disabled] { opacity: 0.5; cursor: default; }
-#pr-lines-viewed-filters a[aria-current] {
-  background: var(--bgColor-neutral-emphasis, #59636e);
-  color: var(--fgColor-onEmphasis, #fff);
-}
-#pr-lines-viewed-filters span {
+.pr-lines-viewed-sidebar-count {
+  display: inline-block;
   min-width: 22px;
-  text-align: center;
+  margin-left: 8px;
   padding: 3px 7px;
   border-radius: 20px;
   background: var(--bgColor-neutral-muted, #818b981f);
+  color: var(--fgColor-default, #1f2328);
   font-size: 12px;
   font-weight: 600;
   line-height: 12px;
+  text-align: center;
 }
-#pr-lines-viewed-filters a[aria-current] span { background: rgba(255, 255, 255, 0.2); }

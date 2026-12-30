@@ -8,3 +8,4 @@ Tried or considered, and not kept.
 - **`+` and `−` signs on the counts:** misleading. The colors are enough.
 - **Find usages:** a list of where the PR uses a name. It mixed in unrelated code with the same name.
 - **Next unviewed file:** one key marked the file Viewed and moved to the next unviewed one. It made it too easy to mark files as reviewed without reviewing them.
+- **Pull request filter buttons:** buttons for your own PRs and PRs waiting for your review. GitHub's sidebar already has both, so only the counts were kept.
