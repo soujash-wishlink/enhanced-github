@@ -20,6 +20,8 @@ Tick the box beside a file or folder in the file tree to mark it **Viewed**. A f
 
 Move the mouse over a line and click **↗** at its right end to open that line in your local editor: VS Code, Cursor, Zed, IntelliJ IDEA or PyCharm. Shift+click **↗** to change the editor or the repo folder.
 
+On a repository's pull requests page, click **Waiting Review From Me** to see the open PRs waiting for your review, or **My Opened PRs** for your own open PRs. Each button shows how many there are, and cannot be clicked at 0. Click again to see all PRs.
+
 ### Open the PR's code automatically
 
 Run this in this folder on macOS or Linux, then reload the extension. Run it again after you update the extension:

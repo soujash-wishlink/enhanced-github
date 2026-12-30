@@ -1,4 +1,9 @@
 const PR_CHANGES = /^\/[^/]+\/[^/]+\/pull\/\d+\/(files|changes)/;
+const PR_LIST = /^\/[^/]+\/[^/]+\/pulls\/?$/;
+const PR_FILTERS = {
+  "Waiting Review From Me": "review-requested:@me",
+  "My Opened PRs": "author:@me",
+};
 const VIEWED_LABEL = /^([\d,]+) of [\d,]+ files? viewed$/;
 const MAX_ATTEMPTS = 6;
 const PARALLEL_SAVES = 5;
@@ -942,6 +947,58 @@ async function openInEditor(cell, { shiftKey, clientX: x, clientY: y }) {
   }
 }
 
+async function fetchOpenCount(url) {
+  return Object.values(await fetchPayload(url)).find((route) => route?.openCount !== undefined).openCount;
+}
+
+function createPrFilter([label, filter]) {
+  const url = `${location.pathname}?${new URLSearchParams({ q: `is:pr state:open ${filter}` })}`;
+  const isActive = new URLSearchParams(location.search).get("q")?.split(/\s+/).includes(filter);
+  const savedCount = `pr-lines-viewed-count:${url}`;
+  const link = document.createElement("a");
+  const number = document.createElement("span");
+  link.role = "link";
+  link.append(label, number);
+  if (isActive) link.ariaCurrent = "true";
+  const show = (count) => {
+    number.textContent = count === null ? "–" : Number(count).toLocaleString();
+    const isDisabled = count !== null && Number(count) === 0 && !isActive;
+    link.ariaDisabled = isDisabled ? "true" : null;
+    if (isDisabled) link.removeAttribute("href");
+    else link.href = isActive ? location.pathname : url;
+  };
+  // The last count stays visible while the new one loads, so the buttons keep their size.
+  show(sessionStorage.getItem(savedCount));
+  fetchOpenCount(url).then(
+    (count) => {
+      sessionStorage.setItem(savedCount, count);
+      show(count);
+    },
+    () => {},
+  );
+  return link;
+}
+
+function renderPrFilters() {
+  const existing = document.getElementById("pr-lines-viewed-filters");
+  const compareUrl = location.pathname.replace(/pulls\/?$/, "compare");
+  const newPullRequest = PR_LIST.test(location.pathname)
+    ? document.querySelector(`a[data-variant="primary"][href="${compareUrl}"]`)
+    : null;
+  if (!newPullRequest) return existing?.remove();
+  if (existing?.dataset.url === location.href) {
+    if (existing.nextElementSibling !== newPullRequest) newPullRequest.before(existing);
+    return;
+  }
+  const bar = document.createElement("nav");
+  bar.id = "pr-lines-viewed-filters";
+  bar.ariaLabel = "Pull request filters";
+  bar.dataset.url = location.href;
+  bar.append(...Object.entries(PR_FILTERS).map(createPrFilter));
+  existing?.remove();
+  newPullRequest.before(bar);
+}
+
 function start() {
   document.addEventListener("click", openDefinition, true);
   document.addEventListener("keydown", onJumpShortcut, true);
@@ -1077,6 +1134,7 @@ function start() {
   }
 
   setInterval(() => {
+    renderPrFilters();
     const path = location.pathname;
     const counter = PR_CHANGES.test(path) ? findCounter() : null;
     if (!counter) {
