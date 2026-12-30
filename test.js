@@ -1,6 +1,6 @@
 const assert = require("node:assert");
 const { summarize, format, isTestFile, isMigrationFile, groupByPath, wordAt, definitionSearchUrl, filesToSearch, findLocal, findMember, findSymbol, typeOf, importAt, submodule, resolveImport, snippet, contract, cleanFolder, editorUrl, newLine, ownerOf } = require("./content.js");
-const { markViewed } = require("./page.js");
+const { markViewed, shownPaths } = require("./page.js");
 
 const summary = summarize([
   { linesAdded: 1000, linesDeleted: 200, markedAsViewed: true },
@@ -35,11 +35,22 @@ assert.strictEqual(state.collapsedFilesMap["b.js"], true);
 assert.strictEqual(cached.payload.user.viewedFilesCount, 2);
 assert(cached.payload.diffSummaries[1].markedAsViewed);
 assert(!markViewed([undefined, {}], ["a.js"], true));
+const folder = (path, directories, ...files) => ({ path, directories, files: files.map((filePath) => ({ filePath })) });
+const deep = folder("src/x/deep", [], "src/x/deep/b.js");
+const shownTree = { props: { directory: folder("", [folder("src", [deep], "src/a.js"), folder("lib", [], "lib/c.js")], "d.js") } };
+assert.deepStrictEqual(shownPaths(shownTree, "src"), ["src/a.js", "src/x/deep/b.js"]);
+assert.deepStrictEqual(shownPaths({ props: { children: [null, shownTree] } }, "src/x/deep"), ["src/x/deep/b.js"]);
+assert.strictEqual(shownPaths(shownTree, "gone"), null);
+assert.strictEqual(shownPaths({ props: { children: "x" } }, "src"), null);
 for (const path of [
   "app/tests/factories.py", "app/test_models.py", "app/tests.py", "conftest.py", "src/__tests__/a.js",
   "src/a.test.tsx", "src/a.spec.ts", "src/inspect-test.js", "pkg/a_test.go", "app/src/test/FooTest.kt",
+  "spec/models/user_spec.rb", "specs/login.ts", "src/a.test.tsx.snap", "src/a.spec.mjs", "app/tests/data.json",
 ]) assert(isTestFile(path), path);
-for (const path of ["app/latest.py", "contest/views.py", "src/testimonials.tsx", "app/models.py"])
+for (const path of [
+  "app/latest.py", "contest/views.py", "src/testimonials.tsx", "app/models.py", "api/openapi.spec.yaml",
+  "docs/specs/payment.md", "spec/openapi.json", "load-test.env", "docs/how-to-test.md",
+])
   assert(!isTestFile(path), path);
 for (const path of ["atg/migrations/0768_features.py", "migrations/0001_initial.py", "prisma/migrations/20260101_init/migration.sql"])
   assert(isMigrationFile(path), path);
