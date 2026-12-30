@@ -10,7 +10,6 @@ Ideas to try one by one. After trying one, move its line to [accepted](accepted.
 - **Keyboard review:** move between files, mark Viewed and comment without the mouse.
 - **Continue where I left:** reopen a PR at the line where you stopped.
 - **Jump to test:** open the test file of the current file, and back.
-- **Quick file search:** type part of a file name to jump to it in the PR.
 - **Jump history:** list the last places you jumped to and pick one.
 - **Bookmarks:** pin a line and return to it with one key.
 
@@ -23,7 +22,6 @@ Ideas to try one by one. After trying one, move its line to [accepted](accepted.
 - **Fold imports:** collapse import blocks in every file.
 - **Fold viewed functions:** mark one function as read and collapse it, not the whole file.
 - **Hide comment changes:** dim lines where only a comment changed.
-- **Changed since my review:** show only the lines that changed after your last review.
 
 ## Understanding the code
 
@@ -60,6 +58,5 @@ Ideas to try one by one. After trying one, move its line to [accepted](accepted.
 
 - **Private notes:** write a note on a line that only you see, then turn it into a comment later.
 - **Saved replies:** insert a comment you write often with a short key.
-- **Comment list:** show every comment in the PR in one list with its status.
 - **Copy link to code:** copy a line with its file name and link, ready for chat.
 - **My pending comments:** list comments you wrote but have not submitted.
