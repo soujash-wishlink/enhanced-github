@@ -1,7 +1,10 @@
 const PR_CHANGES = /^\/[^/]+\/[^/]+\/pull\/\d+\/(files|changes)/;
 const PR_LIST = /^(\/[^/]+\/[^/]+\/pulls)(?:\/|$)/;
 const SIDEBAR_FILTERS = {
+  "Pull requests": "is:pr",
   "Authored by me": "author:@me",
+  "Assigned to me": "assignee:@me",
+  "Involves me": "involves:@me",
   "Review requests": "review-requested:@me",
 };
 const VIEWED_LABEL = /^([\d,]+) of [\d,]+ files? viewed$/;
@@ -951,9 +954,11 @@ async function fetchOpenCount(url) {
   return Object.values(await fetchPayload(url)).find((route) => route?.openCount !== undefined).openCount;
 }
 
-function findLinkTexts(label) {
-  const found = document.evaluate(`//a//text()[normalize-space()="${label}"]`, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE);
-  return Array.from({ length: found.snapshotLength }, (_, i) => found.snapshotItem(i));
+function findSidebarLinks(label) {
+  // The repository tab and the global menu also have a "Pull requests" link.
+  const links = '//a[not(@data-tab-item) and not(@href="/pulls")]';
+  const found = document.evaluate(`${links}//text()[normalize-space()="${label}"]`, document, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE);
+  return Array.from({ length: found.snapshotLength }, (_, i) => found.snapshotItem(i).parentElement.closest("a"));
 }
 
 let countedUrl = null;
@@ -968,8 +973,8 @@ function renderSidebarCounts() {
     const savedCount = `pr-lines-viewed-count:${url}`;
     if (isNewPage) fetchOpenCount(url).then((count) => sessionStorage.setItem(savedCount, count), () => {});
     const count = sessionStorage.getItem(savedCount);
-    for (const text of findLinkTexts(label)) {
-      let number = text.parentElement.querySelector(".pr-lines-viewed-sidebar-count");
+    for (const link of findSidebarLinks(label)) {
+      let number = link.querySelector(".pr-lines-viewed-sidebar-count");
       if (count === null) {
         number?.remove();
         continue;
@@ -977,7 +982,7 @@ function renderSidebarCounts() {
       if (!number) {
         number = document.createElement("span");
         number.className = "pr-lines-viewed-sidebar-count";
-        text.after(number);
+        link.append(number);
       }
       const shown = Number(count).toLocaleString();
       if (number.textContent !== shown) number.textContent = shown;

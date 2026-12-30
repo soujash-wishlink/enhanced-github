@@ -20,7 +20,7 @@ Tick the box beside a file or folder in the file tree to mark it **Viewed**. A f
 
 Move the mouse over a line and click **↗** at its right end to open that line in your local editor: VS Code, Cursor, Zed, IntelliJ IDEA or PyCharm. Shift+click **↗** to change the editor or the repo folder.
 
-On a repository's pull requests page, the sidebar links **Authored by me** and **Review requests** show how many open PRs each one has.
+On a repository's pull requests page, the sidebar links **Pull requests**, **Authored by me**, **Assigned to me**, **Involves me** and **Review requests** show how many open PRs each one has.
 
 ### Open the PR's code automatically
 

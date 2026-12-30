@@ -143,10 +143,13 @@
   font: inherit;
 }
 #pr-lines-viewed-setup button { font-weight: 600; cursor: pointer; }
+a:has(> .pr-lines-viewed-sidebar-count) { position: relative; padding-right: 48px; }
 .pr-lines-viewed-sidebar-count {
-  display: inline-block;
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
   min-width: 22px;
-  margin-left: 8px;
   padding: 3px 7px;
   border-radius: 20px;
   background: var(--bgColor-neutral-muted, #818b981f);
